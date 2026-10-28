@@ -343,4 +343,4 @@ app.post('/api/deliveries/:id/retry', requireAuth, asyncRoute(async (req, res) =
 app.post('/api/test-receiver', (req, res) => { console.log(`Test receiver accepted ${req.body.type} (${req.body.id})`); res.status(204).end() })
 app.post('/api/test-receiver/fail', (req, res) => { console.log(`Failure demo rejected ${req.body.type} (${req.body.id})`); res.status(503).json({ error: 'Simulated receiver outage' }) })
 app.use((error, _req, res, _next) => { console.error(error); res.status(error.status || 500).json({ error: error.status ? error.message : 'Something went wrong.' }) })
-app.listen(port, () => { console.log(`WDC API listening on http://127.0.0.1:${port}`); setInterval(() => processDueDeliveries().catch((error) => console.error('Retry worker failed:', error)), 5_000) })
+app.listen(port, '0.0.0.0', () => { console.log(`WDC API listening on port ${port}`); setInterval(() => processDueDeliveries().catch((error) => console.error('Retry worker failed:', error)), 5_000) })
