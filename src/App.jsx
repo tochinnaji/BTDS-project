@@ -30,7 +30,7 @@ import IconX from '@tabler/icons-react/dist/esm/icons/IconX.mjs'
 import './App.css'
 import './Wdc.css'
 
-const API = 'http://127.0.0.1:4000/api'
+const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api'
 const iconProps = { size: 17, stroke: 1.8, 'aria-hidden': true }
 const signatureGuideCode = `import crypto from 'node:crypto'
 import express from 'express'
