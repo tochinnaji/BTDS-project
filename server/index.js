@@ -172,6 +172,26 @@ app.patch('/api/apps/:id', requireAuth, asyncRoute(async (req, res) => {
   const { rows } = await pool.query('update apps set name = $2 where id = $1 returning *', [req.params.id, req.body.name.trim()])
   res.json(rows[0])
 }))
+app.delete('/api/apps/:id', requireAuth, asyncRoute(async (req, res) => {
+  requireRole(await workspaceAccess(req.user.id, req.params.id), ['owner'])
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    await client.query('delete from deliveries using events where deliveries.event_id = events.id and events.app_id = $1', [req.params.id])
+    await client.query('delete from events where app_id = $1', [req.params.id])
+    await client.query('delete from endpoints where app_id = $1', [req.params.id])
+    await client.query('delete from api_keys where app_id = $1', [req.params.id])
+    await client.query('delete from workspace_members where app_id = $1', [req.params.id])
+    await client.query('delete from workspace_invitations where app_id = $1', [req.params.id])
+    await client.query('delete from security_alerts where app_id = $1', [req.params.id])
+    await client.query('delete from apps where id = $1 and owner_id = $2', [req.params.id, req.user.id])
+    await client.query('commit')
+    res.status(204).end()
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally { client.release() }
+}))
 
 app.get('/api/apps/:id/team', requireAuth, asyncRoute(async (req, res) => {
   const access = await workspaceAccess(req.user.id, req.params.id)
