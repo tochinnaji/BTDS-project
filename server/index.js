@@ -65,6 +65,21 @@ async function createEvent(appId, { eventType, payload = {}, idempotencyKey }) {
   } finally { client.release() }
 }
 
+async function createWorkspaceWithTestReceiver(client, { name, slug, ownerId }) {
+  const workspace = (await client.query(
+    'insert into apps (name, slug, owner_id) values ($1, $2, $3) returning *',
+    [name.trim(), slug.trim().toLowerCase(), ownerId],
+  )).rows[0]
+
+  // This receiver lets a new workspace prove the full delivery flow before adding its own URL.
+  await client.query(
+    `insert into endpoints (app_id, name, url, signing_secret)
+     values ($1, 'Webhookly test receiver', $2, $3)`,
+    [workspace.id, `http://127.0.0.1:${port}/api/test-receiver`, crypto.randomBytes(24).toString('hex')],
+  )
+  return workspace
+}
+
 app.get('/api/health', asyncRoute(async (_req, res) => {
   const { rows } = await pool.query('select now() as database_time')
   res.json({ ok: true, databaseTime: rows[0].database_time })
@@ -78,11 +93,11 @@ app.post('/api/auth/signup', asyncRoute(async (req, res) => {
   try {
     await client.query('begin')
     const user = (await client.query('insert into users (name, email, password_hash) values ($1, $2, $3) returning id, name, email', [name.trim(), normalizedEmail, await hashPassword(password)])).rows[0]
-    const claimed = (await client.query("update apps set owner_id = $1 where slug = 'tkc-foods' and owner_id is null returning id", [user.id])).rows[0]
-    if (!claimed) {
-      const workspace = (await client.query('insert into apps (name, slug, owner_id) values ($1, $2, $3) returning id', [`${user.name}'s workspace`, `workspace-${user.id.slice(0, 8)}`, user.id])).rows[0]
-      await client.query(`insert into endpoints (app_id, name, url, signing_secret) values ($1, 'Local test receiver', $2, 'local_demo_secret')`, [workspace.id, `http://127.0.0.1:${port}/api/test-receiver`])
-    }
+    await createWorkspaceWithTestReceiver(client, {
+      name: `${user.name}'s workspace`,
+      slug: `workspace-${user.id.slice(0, 8)}`,
+      ownerId: user.id,
+    })
     await client.query('commit')
     res.status(201).json({ token: await createSession(user.id), user })
   } catch (error) {
@@ -139,8 +154,17 @@ app.get('/api/apps', requireAuth, asyncRoute(async (req, res) => {
 app.post('/api/apps', requireAuth, asyncRoute(async (req, res) => {
   const { name, slug } = req.body
   if (!name || !slug) return res.status(400).json({ error: 'name and slug are required' })
-  const { rows } = await pool.query('insert into apps (name, slug, owner_id) values ($1, $2, $3) returning *', [name.trim(), slug.trim().toLowerCase(), req.user.id])
-  res.status(201).json(rows[0])
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const workspace = await createWorkspaceWithTestReceiver(client, { name, slug, ownerId: req.user.id })
+    await client.query('commit')
+    res.status(201).json(workspace)
+  } catch (error) {
+    await client.query('rollback')
+    if (error.code === '23505') return res.status(409).json({ error: 'A workspace with that name already exists. Choose a different name.' })
+    throw error
+  } finally { client.release() }
 }))
 app.patch('/api/apps/:id', requireAuth, asyncRoute(async (req, res) => {
   if (!req.body.name?.trim()) return res.status(400).json({ error: 'name is required' })

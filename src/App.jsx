@@ -1,32 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import IconActivity from '@tabler/icons-react/dist/esm/icons/IconActivity.mjs'
-import IconAlertCircle from '@tabler/icons-react/dist/esm/icons/IconAlertCircle.mjs'
-import IconBell from '@tabler/icons-react/dist/esm/icons/IconBell.mjs'
-import IconCheck from '@tabler/icons-react/dist/esm/icons/IconCheck.mjs'
-import IconChevronDown from '@tabler/icons-react/dist/esm/icons/IconChevronDown.mjs'
-import IconCircleCheck from '@tabler/icons-react/dist/esm/icons/IconCircleCheck.mjs'
-import IconCode from '@tabler/icons-react/dist/esm/icons/IconCode.mjs'
-import IconCopy from '@tabler/icons-react/dist/esm/icons/IconCopy.mjs'
-import IconEye from '@tabler/icons-react/dist/esm/icons/IconEye.mjs'
-import IconEyeOff from '@tabler/icons-react/dist/esm/icons/IconEyeOff.mjs'
-import IconHelpCircle from '@tabler/icons-react/dist/esm/icons/IconHelpCircle.mjs'
-import IconKey from '@tabler/icons-react/dist/esm/icons/IconKey.mjs'
-import IconListDetails from '@tabler/icons-react/dist/esm/icons/IconListDetails.mjs'
-import IconLogout from '@tabler/icons-react/dist/esm/icons/IconLogout.mjs'
-import IconMenu2 from '@tabler/icons-react/dist/esm/icons/IconMenu2.mjs'
-import IconPlus from '@tabler/icons-react/dist/esm/icons/IconPlus.mjs'
-import IconPlayerPause from '@tabler/icons-react/dist/esm/icons/IconPlayerPause.mjs'
-import IconPlayerPlay from '@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mjs'
-import IconPencil from '@tabler/icons-react/dist/esm/icons/IconPencil.mjs'
-import IconPlugConnected from '@tabler/icons-react/dist/esm/icons/IconPlugConnected.mjs'
-import IconRefresh from '@tabler/icons-react/dist/esm/icons/IconRefresh.mjs'
-import IconSend from '@tabler/icons-react/dist/esm/icons/IconSend.mjs'
-import IconSettings from '@tabler/icons-react/dist/esm/icons/IconSettings.mjs'
-import IconShieldCheck from '@tabler/icons-react/dist/esm/icons/IconShieldCheck.mjs'
-import IconTerminal2 from '@tabler/icons-react/dist/esm/icons/IconTerminal2.mjs'
-import IconTrash from '@tabler/icons-react/dist/esm/icons/IconTrash.mjs'
-import IconUsers from '@tabler/icons-react/dist/esm/icons/IconUsers.mjs'
-import IconX from '@tabler/icons-react/dist/esm/icons/IconX.mjs'
+import {
+  IconActivity, IconAlertCircle, IconBell, IconCheck, IconChevronDown,
+  IconCircleCheck, IconCode, IconCopy, IconEye, IconEyeOff, IconHelpCircle,
+  IconKey, IconListDetails, IconLogout, IconMenu2, IconPlus, IconPlayerPause,
+  IconPlayerPlay, IconPencil, IconPlugConnected, IconRefresh, IconSend,
+  IconSettings, IconShieldCheck, IconTerminal2, IconTrash, IconUsers, IconX,
+} from '@tabler/icons-react'
 import './App.css'
 import './Wdc.css'
 
@@ -53,6 +32,25 @@ app.post('/webhooks/wdc', express.raw({ type: 'application/json' }), (req, res) 
   console.log(event.type, event.data)
   res.sendStatus(204)
 })`
+
+function eventSenderCode(ingestionUrl) {
+  return `import crypto from 'node:crypto'
+
+// Run this in your own backend after an order, payment, or stock update succeeds.
+await fetch('${ingestionUrl}', {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    authorization: \`Bearer \${process.env.WDC_API_KEY}\`,
+    'webhookly-timestamp': new Date().toISOString(),
+  },
+  body: JSON.stringify({
+    eventType: 'order.created',
+    idempotencyKey: crypto.randomUUID(),
+    payload: { orderId: order.id, total: order.total },
+  }),
+})`
+}
 
 function displayDelivery(row) {
   const status = row.status[0].toUpperCase() + row.status.slice(1)
@@ -93,6 +91,8 @@ function App() {
   const [error, setError] = useState('')
   const [showNotifications, setShowNotifications] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
+  const [showIntegrationGuide, setShowIntegrationGuide] = useState(false)
+  const [guideSection, setGuideSection] = useState('overview')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const filteredDeliveries = useMemo(() => filter === 'All' ? deliveries : deliveries.filter((item) => item.status === filter), [deliveries, filter])
@@ -108,7 +108,7 @@ function App() {
     const appsResponse = await apiFetch('/apps')
     if (appsResponse.status === 401) throw new Error('SESSION_EXPIRED')
     const apps = await appsResponse.json()
-    const activeWorkspace = apps.find((workspace) => workspace.id === preferredWorkspaceId) || apps.find((workspace) => workspace.slug === 'tkc-foods') || apps[0]
+    const activeWorkspace = apps.find((workspace) => workspace.id === preferredWorkspaceId) || apps[0]
     if (!activeWorkspace) throw new Error('No workspace is available for this account.')
     setWorkspace(activeWorkspace)
     setWorkspaces(apps)
@@ -136,7 +136,9 @@ function App() {
     if (!authToken) { setAuthReady(true); return undefined }
     apiFetch('/auth/me').then(async (response) => {
       if (!response.ok) throw new Error('SESSION_EXPIRED')
-      const result = await response.json(); setUser(result.user); await loadData()
+      const result = await response.json()
+      setUser(result.user)
+      await loadData(localStorage.getItem(`wdc_active_workspace_${result.user.id}`))
     }).catch((loadError) => {
       if (loadError.message === 'SESSION_EXPIRED') { localStorage.removeItem('wdc_session'); setAuthToken(null) } else setError(loadError.message)
     }).finally(() => setAuthReady(true))
@@ -302,12 +304,14 @@ function App() {
     const response = await apiFetch('/apps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: form.name, slug }) })
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || 'Unable to create workspace.')
-    setActiveWorkspaceId(result.id); setView('deliveries'); await loadData(result.id); setNotice(`${result.name} workspace created.`)
+    localStorage.setItem(`wdc_active_workspace_${user.id}`, result.id)
+    setActiveWorkspaceId(result.id); setView('deliveries'); await loadData(result.id); setNotice(`${result.name} workspace created. Your test receiver is ready.`)
   }
 
   async function selectWorkspace(nextWorkspace) {
     setWorkspaceMenuOpen(false)
     setMobileMenuOpen(false)
+    localStorage.setItem(`wdc_active_workspace_${user.id}`, nextWorkspace.id)
     setActiveWorkspaceId(nextWorkspace.id)
     await loadData(nextWorkspace.id)
     setNotice(`Switched to ${nextWorkspace.name}.`)
@@ -344,7 +348,7 @@ function App() {
     </aside>
 
     <section className="content">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-menu-button" onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation" title="Navigation"><IconMenu2 {...iconProps} /></button><div className="crumb">Workspace <b>/</b><strong>{view[0].toUpperCase() + view.slice(1)}</strong></div></div><div className="top-actions"><button className="icon-button top-action" aria-label="Notifications" title="Notifications" onClick={() => { setShowNotifications((visible) => !visible); setShowHelp(false) }}><IconBell {...iconProps} /></button><button className="icon-button top-action" aria-label="Help" title="Help" onClick={() => { setShowHelp((visible) => !visible); setShowNotifications(false) }}><IconHelpCircle {...iconProps} /></button><TopPopover type={showNotifications ? 'notifications' : showHelp ? 'help' : null} deliveries={deliveries} onClose={() => { setShowNotifications(false); setShowHelp(false) }} /></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="mobile-menu-button" onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation" title="Navigation"><IconMenu2 {...iconProps} /></button><div className="crumb">Workspace <b>/</b><strong>{view[0].toUpperCase() + view.slice(1)}</strong></div></div><div className="top-actions"><button className="icon-button top-action" aria-label="Notifications" title="Notifications" onClick={() => { setShowNotifications((visible) => !visible); setShowHelp(false) }}><IconBell {...iconProps} /></button><button className="icon-button top-action" aria-label="Help" title="Help" onClick={() => { setShowHelp((visible) => !visible); setShowNotifications(false) }}><IconHelpCircle {...iconProps} /></button><TopPopover type={showNotifications ? 'notifications' : showHelp ? 'help' : null} deliveries={deliveries} onClose={() => { setShowNotifications(false); setShowHelp(false) }} onOpenGuide={(section) => { setGuideSection(section); setShowHelp(false); setShowIntegrationGuide(true) }} /></div></header>
       {notice && <div className="toast"><IconCircleCheck {...iconProps} />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notification"><IconX {...iconProps} /></button></div>}
       {error && <div className="toast error-toast"><IconAlertCircle {...iconProps} />{error}<button onClick={() => setError('')} aria-label="Dismiss error"><IconX {...iconProps} /></button></div>}
       {view === 'deliveries' && <DeliveriesView deliveries={filteredDeliveries} selected={selected} setSelected={setSelected} filter={filter} setFilter={setFilter} deliveredCount={deliveredCount} onSend={() => setShowEvent(true)} onRetry={retry} />}
@@ -366,6 +370,7 @@ function App() {
     {newApiKey && <NewApiKeyModal apiKey={newApiKey} onClose={() => setNewApiKey('')} />}
     {showInvite && <InviteModal onClose={() => setShowInvite(false)} onSubmit={createInvite} />}
     {inviteLink && <InviteLinkModal inviteLink={inviteLink} onClose={() => setInviteLink('')} />}
+    {showIntegrationGuide && <IntegrationGuideModal section={guideSection} ingestionUrl={`${API}/ingest/events`} onClose={() => setShowIntegrationGuide(false)} onNavigate={setGuideSection} />}
   </main>
 }
 
@@ -414,11 +419,11 @@ function DeliveriesView({ deliveries, selected, setSelected, filter, setFilter, 
 }
 
 function EndpointsView({ endpoints, onAdd, onToggle, onEdit, onDelete, onCreateFailure }) {
-  return <section className="endpoints-view"><div className="page-head"><div><p className="eyebrow">DESTINATIONS</p><h1>Endpoints</h1><p className="subhead">Choose where Webhookly should send your events.</p></div><button className="primary-button" onClick={onAdd}><IconPlus {...iconProps} /> Add endpoint</button></div><div className="test-mode-bar"><div><strong>Retry test mode</strong><span>Add a receiver that always returns 503 so you can inspect pending retries.</span></div><button className="test-mode-button" onClick={onCreateFailure}><IconAlertCircle {...iconProps} /> Add failing receiver</button></div><div className="endpoint-list">{endpoints.map((endpoint) => <article className="endpoint-row" key={endpoint.id}><div className="endpoint-icon"><IconSend {...iconProps} /></div><div className="endpoint-main"><div className="endpoint-name"><strong>{endpoint.name}</strong><span className={endpoint.is_active ? 'endpoint-live' : 'endpoint-paused'}>{endpoint.is_active ? 'Active' : 'Paused'}</span></div><code>{endpoint.url}</code><small>{endpoint.delivery_count} deliveries {endpoint.failed_count ? `- ${endpoint.failed_count} failed` : ''}</small></div><div className="endpoint-controls"><button className="icon-button endpoint-action" onClick={() => onEdit(endpoint)} aria-label={`Edit ${endpoint.name}`} title="Edit endpoint"><IconPencil {...iconProps} /></button><button className="icon-button endpoint-action" onClick={() => onToggle(endpoint)} aria-label={`${endpoint.is_active ? 'Pause' : 'Activate'} ${endpoint.name}`} title={endpoint.is_active ? 'Pause endpoint' : 'Activate endpoint'}>{endpoint.is_active ? <IconPlayerPause {...iconProps} /> : <IconPlayerPlay {...iconProps} />}</button><button className="icon-button endpoint-action delete-endpoint" onClick={() => onDelete(endpoint)} aria-label={`Remove ${endpoint.name}`} title="Remove endpoint"><IconTrash {...iconProps} /></button></div></article>)}</div>{!endpoints.length && <div className="blank-endpoints"><IconSend size={34} stroke={1.4} /><h2>Connect your first endpoint</h2><p>Add a URL where Webhookly can send events from TKC Foods.</p><button className="primary-button" onClick={onAdd}><IconPlus {...iconProps} /> Add endpoint</button></div>}</section>
+  return <section className="endpoints-view"><div className="page-head"><div><p className="eyebrow">DESTINATIONS</p><h1>Endpoints</h1><p className="subhead">Choose where Webhookly should send your events.</p></div><button className="primary-button" onClick={onAdd}><IconPlus {...iconProps} /> Add endpoint</button></div><div className="test-mode-bar"><div><strong>Retry test mode</strong><span>Add a receiver that always returns 503 so you can inspect pending retries.</span></div><button className="test-mode-button" onClick={onCreateFailure}><IconAlertCircle {...iconProps} /> Add failing receiver</button></div><div className="endpoint-list">{endpoints.map((endpoint) => <article className="endpoint-row" key={endpoint.id}><div className="endpoint-icon"><IconSend {...iconProps} /></div><div className="endpoint-main"><div className="endpoint-name"><strong>{endpoint.name}</strong><span className={endpoint.is_active ? 'endpoint-live' : 'endpoint-paused'}>{endpoint.is_active ? 'Active' : 'Paused'}</span></div><code>{endpoint.url}</code><small>{endpoint.delivery_count} deliveries {endpoint.failed_count ? `- ${endpoint.failed_count} failed` : ''}</small></div><div className="endpoint-controls"><button className="icon-button endpoint-action" onClick={() => onEdit(endpoint)} aria-label={`Edit ${endpoint.name}`} title="Edit endpoint"><IconPencil {...iconProps} /></button><button className="icon-button endpoint-action" onClick={() => onToggle(endpoint)} aria-label={`${endpoint.is_active ? 'Pause' : 'Activate'} ${endpoint.name}`} title={endpoint.is_active ? 'Pause endpoint' : 'Activate endpoint'}>{endpoint.is_active ? <IconPlayerPause {...iconProps} /> : <IconPlayerPlay {...iconProps} />}</button><button className="icon-button endpoint-action delete-endpoint" onClick={() => onDelete(endpoint)} aria-label={`Remove ${endpoint.name}`} title="Remove endpoint"><IconTrash {...iconProps} /></button></div></article>)}</div>{!endpoints.length && <div className="blank-endpoints"><IconSend size={34} stroke={1.4} /><h2>Connect your first endpoint</h2><p>Add a URL where Webhookly can send events from this workspace.</p><button className="primary-button" onClick={onAdd}><IconPlus {...iconProps} /> Add endpoint</button></div>}</section>
 }
 
 function ApiKeysView({ apiKeys, onCreate, onRevoke, onRotate }) {
-  return <section className="resource-view"><div className="page-head"><div><p className="eyebrow">AUTHENTICATION</p><h1>API Keys</h1><p className="subhead">Use a key to let your app securely send events into Webhookly.</p></div><button className="primary-button" onClick={onCreate}><IconPlus {...iconProps} /> Create API key</button></div><div className="ingestion-note"><IconShieldCheck {...iconProps} /><span>External events require a Bearer key, a timestamp no older than 5 minutes, and an idempotency key. Each key is limited to 60 events per minute.</span></div><div className="api-key-list">{apiKeys.map((key) => <article className="api-key-row" key={key.id}><span className="api-key-icon"><IconKey {...iconProps} /></span><div><strong>{key.name}</strong><code>{key.key_prefix}...</code><small>{key.rotation_started_at ? 'Replacement created. Revoke this key after your app is updated.' : key.last_used_at ? `Last used ${new Date(key.last_used_at).toLocaleString()}` : 'Never used'}</small></div>{key.revoked_at ? <span className="endpoint-paused">Revoked</span> : <div className="key-actions"><button className="rotate-button" onClick={() => onRotate(key)}>Rotate</button><button className="revoke-button" onClick={() => onRevoke(key)}>Revoke</button></div>}</article>)}</div>{!apiKeys.length && <EmptyResource icon={IconKey} title="No API keys yet" body="Create a key to let TKC Foods send secure events into WDC." action={onCreate} label="Create API key" />}</section>
+  return <section className="resource-view"><div className="page-head"><div><p className="eyebrow">AUTHENTICATION</p><h1>API Keys</h1><p className="subhead">Use a key to let your app securely send events into Webhookly.</p></div><button className="primary-button" onClick={onCreate}><IconPlus {...iconProps} /> Create API key</button></div><div className="ingestion-note"><IconShieldCheck {...iconProps} /><span>External events require a Bearer key, a timestamp no older than 5 minutes, and an idempotency key. Each key is limited to 60 events per minute.</span></div><div className="api-key-list">{apiKeys.map((key) => <article className="api-key-row" key={key.id}><span className="api-key-icon"><IconKey {...iconProps} /></span><div><strong>{key.name}</strong><code>{key.key_prefix}...</code><small>{key.rotation_started_at ? 'Replacement created. Revoke this key after your app is updated.' : key.last_used_at ? `Last used ${new Date(key.last_used_at).toLocaleString()}` : 'Never used'}</small></div>{key.revoked_at ? <span className="endpoint-paused">Revoked</span> : <div className="key-actions"><button className="rotate-button" onClick={() => onRotate(key)}>Rotate</button><button className="revoke-button" onClick={() => onRevoke(key)}>Revoke</button></div>}</article>)}</div>{!apiKeys.length && <EmptyResource icon={IconKey} title="No API keys yet" body="Create a key to let your app securely send events into Webhookly." action={onCreate} label="Create API key" />}</section>
 }
 
 function TeamView({ team, onInvite, onUpdateRole, onRemoveMember }) {
@@ -439,7 +444,7 @@ function SignatureGuideView() {
 }
 
 function EventsView({ events, onSend }) {
-  return <section className="resource-view"><div className="page-head"><div><p className="eyebrow">EVENT STREAM</p><h1>Events</h1><p className="subhead">Every important change produced by TKC Foods.</p></div><button className="primary-button" onClick={onSend}><IconSend {...iconProps} /> Send test event</button></div><div className="event-list">{events.map((event) => <article className="event-row" key={event.id}><div className="event-icon"><IconActivity {...iconProps} /></div><div className="event-main"><strong>{event.event_type}</strong><code>{event.id}</code><pre>{JSON.stringify(event.payload, null, 2)}</pre></div><div className="event-delivery"><span>{event.delivered_count}/{event.delivery_count}</span><small>delivered</small></div></article>)}</div>{!events.length && <EmptyResource icon={IconListDetails} title="No events yet" body="Events appear here when TKC Foods tells Webhookly that something happened." action={onSend} label="Send test event" />}</section>
+  return <section className="resource-view"><div className="page-head"><div><p className="eyebrow">EVENT STREAM</p><h1>Events</h1><p className="subhead">Every important change sent from this workspace's app.</p></div><button className="primary-button" onClick={onSend}><IconSend {...iconProps} /> Send test event</button></div><div className="event-list">{events.map((event) => <article className="event-row" key={event.id}><div className="event-icon"><IconActivity {...iconProps} /></div><div className="event-main"><strong>{event.event_type}</strong><code>{event.id}</code><pre>{JSON.stringify(event.payload, null, 2)}</pre></div><div className="event-delivery"><span>{event.delivered_count}/{event.delivery_count}</span><small>delivered</small></div></article>)}</div>{!events.length && <EmptyResource icon={IconListDetails} title="No events yet" body="Events appear here when your app tells Webhookly that something happened." action={onSend} label="Send test event" />}</section>
 }
 
 function LogsView({ deliveries }) {
@@ -450,17 +455,34 @@ function SettingsView({ workspace, endpointCount, onSave }) {
   const [name, setName] = useState(workspace?.name || '')
   useEffect(() => setName(workspace?.name || ''), [workspace?.name])
   if (!workspace) return <section className="resource-view"><div className="empty-state">Loading workspace settings.</div></section>
-  return <section className="resource-view settings-view"><div className="page-head"><div><p className="eyebrow">WORKSPACE</p><h1>Settings</h1><p className="subhead">Manage your Webhookly workspace and integration details.</p></div></div><form className="settings-section" onSubmit={(event) => { event.preventDefault(); onSave(name) }}><div><h2>Workspace details</h2><p>Change the name shown across your dashboard.</p></div><label>Workspace name<input value={name} onChange={(event) => setName(event.target.value)} required /></label><button className="primary-button" type="submit"><IconCheck {...iconProps} /> Save changes</button></form><section className="settings-section integration-summary"><div><h2>Integration summary</h2><p>Your demo app is ready to receive and deliver events.</p></div><div className="settings-facts"><span><IconPlugConnected {...iconProps} /> {endpointCount} active endpoint{endpointCount === 1 ? '' : 's'}</span><span><IconShieldCheck {...iconProps} /> Signed webhook requests</span><span><IconCode {...iconProps} /> PostgreSQL connected</span></div></section></section>
+  return <section className="resource-view settings-view"><div className="page-head"><div><p className="eyebrow">WORKSPACE</p><h1>Settings</h1><p className="subhead">Manage your Webhookly workspace and integration details.</p></div></div><form className="settings-section" onSubmit={(event) => { event.preventDefault(); onSave(name) }}><div><h2>Workspace details</h2><p>Change the name shown across your dashboard.</p></div><label>Workspace name<input value={name} onChange={(event) => setName(event.target.value)} required /></label><button className="primary-button" type="submit"><IconCheck {...iconProps} /> Save changes</button></form><section className="settings-section integration-summary"><div><h2>Integration summary</h2><p>Your workspace includes a test receiver so you can confirm delivery. Add your own endpoint before using it in production.</p></div><div className="settings-facts"><span><IconPlugConnected {...iconProps} /> {endpointCount} active endpoint{endpointCount === 1 ? '' : 's'}</span><span><IconShieldCheck {...iconProps} /> Signed webhook requests</span><span><IconCode {...iconProps} /> PostgreSQL connected</span></div></section></section>
 }
 
 function NewWorkspaceView({ onCreate, onCancel }) { const [name, setName] = useState(''); const [error, setError] = useState(''); const [submitting, setSubmitting] = useState(false); return <section className="resource-view new-workspace-view"><div className="page-head"><div><p className="eyebrow">NEW WORKSPACE</p><h1>Register your company</h1><p className="subhead">Give each company its own apps, endpoints, API keys, deliveries, and staff.</p></div></div><form className="settings-section" onSubmit={async (event) => { event.preventDefault(); setError(''); setSubmitting(true); try { await onCreate({ name }) } catch (workspaceError) { setError(workspaceError.message) } finally { setSubmitting(false) } }}><div><h2>Company details</h2><p>Use the name your team will recognize in the workspace switcher.</p></div><label>Company or workspace name<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Acme Payments" /></label>{error && <p className="auth-error new-workspace-error"><IconAlertCircle {...iconProps} />{error}</p>}<div className="workspace-page-actions"><button className="primary-button" disabled={submitting} type="submit"><IconPlus {...iconProps} /> {submitting ? 'Creating workspace...' : 'Create workspace'}</button><button className="secondary-button" type="button" onClick={onCancel}>Cancel</button></div></form></section> }
 
 function EmptyResource({ icon: Icon, title, body, action, label }) { return <div className="resource-empty"><Icon size={33} stroke={1.4} /><h2>{title}</h2><p>{body}</p>{action && <button className="primary-button" onClick={action}><IconPlus {...iconProps} /> {label}</button>}</div> }
 
-function TopPopover({ type, deliveries, onClose }) {
+function TopPopover({ type, deliveries, onClose, onOpenGuide }) {
   if (!type) return null
-  if (type === 'help') return <div className="top-popover help-popover"><button className="popover-close" onClick={onClose} aria-label="Close help"><IconX {...iconProps} /></button><strong>How WDC works</strong><p>Your app sends an event to WDC. WDC signs it, sends it to active endpoints, and records each delivery attempt.</p><p>Use Events to test the flow, then check Deliveries and Logs for the result.</p></div>
+  if (type === 'help') return <div className="top-popover help-popover"><button className="popover-close" onClick={onClose} aria-label="Close help"><IconX {...iconProps} /></button><strong>Learn Webhookly</strong><p>Choose a guide to see how a real app connects to WDC.</p><button className="help-link" onClick={() => onOpenGuide('overview')}>How WDC works</button><button className="help-link" onClick={() => onOpenGuide('keys')}>How to create API keys</button><button className="help-link" onClick={() => onOpenGuide('send')}>Get the small event code</button><button className="help-link" onClick={() => onOpenGuide('endpoints')}>Choose delivery destinations</button></div>
   return <div className="top-popover"><div className="popover-heading"><strong>Notifications</strong><button className="popover-close" onClick={onClose} aria-label="Close notifications"><IconX {...iconProps} /></button></div>{deliveries.length ? deliveries.slice(0, 3).map((delivery) => <div className="notification-row" key={delivery.id}><span className={`status ${delivery.color}`}><i />{delivery.status}</span><div><strong>{delivery.event}</strong><small>{delivery.time}</small></div></div>) : <p className="popover-empty">No delivery updates yet.</p>}</div>
+}
+
+function IntegrationGuideModal({ section, ingestionUrl, onClose, onNavigate }) {
+  const [copied, setCopied] = useState(false)
+  const code = eventSenderCode(ingestionUrl)
+  async function copyCode() {
+    await navigator.clipboard.writeText(code)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 2000)
+  }
+  const content = {
+    overview: <><h2>How Webhookly works</h2><p>Your company keeps doing its normal work: creating orders, payments, or stock updates. After one of those actions succeeds, its backend sends Webhookly a small event message.</p><ol><li>Your app sends an event with its API key.</li><li>Webhookly records it and sends it to every active destination you chose.</li><li>Webhookly signs each delivery, retries failures, and shows the result in Deliveries and Logs.</li></ol><p className="guide-callout">Once your app sends an event, the delivery work happens automatically in Webhookly.</p></>,
+    keys: <><h2>How to create API keys</h2><p>API keys identify your company when its backend sends an event. They must stay private, like a password.</p><ol><li>Open <strong>API Keys</strong> from the sidebar.</li><li>Select <strong>Create API key</strong> and give it a clear name, such as “IRMS production”.</li><li>Copy it once and place it in your company backend’s <code>.env</code> file as <code>WDC_API_KEY</code>.</li><li>Use the key only on the server, never inside browser React code.</li></ol></>,
+    send: <><h2>Get the small event code</h2><p>Put this in your own backend route after the business action has already succeeded. For example, send it after you save an order to your company database.</p><div className="code-toolbar"><strong>Node.js example</strong><button className="icon-button" onClick={copyCode} aria-label={copied ? 'Code copied' : 'Copy event code'} title={copied ? 'Copied' : 'Copy code'}>{copied ? <IconCheck {...iconProps} /> : <IconCopy {...iconProps} />}</button></div><pre className="guide-code"><code>{code}</code></pre><p className="guide-callout">This is the company’s only integration work. Webhookly handles delivery, signing, retries, and logs after receiving the event.</p></>,
+    endpoints: <><h2>Choose delivery destinations</h2><p>A destination is the URL that should receive the update from Webhookly. It can belong to your warehouse tool, accounting system, email service, or another app your company owns.</p><ol><li>Open <strong>Endpoints</strong> from the sidebar.</li><li>Select <strong>Add endpoint</strong> and enter the receiving URL.</li><li>Create a private signing secret and store the same secret in the receiving app.</li><li>Use the <strong>Verify</strong> page to check Webhookly signatures before trusting incoming data.</li></ol><p>Your workspace starts with a Webhookly test receiver so you can test right away. Keep real company endpoints separate from the test receiver.</p></>,
+  }
+  return <div className="modal-backdrop" onMouseDown={onClose}><section className="modal integration-guide" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">WEBHOOKLY GUIDE</p><div className="guide-tabs"><button className={section === 'overview' ? 'active' : ''} onClick={() => onNavigate('overview')}>How it works</button><button className={section === 'keys' ? 'active' : ''} onClick={() => onNavigate('keys')}>API keys</button><button className={section === 'send' ? 'active' : ''} onClick={() => onNavigate('send')}>Send events</button><button className={section === 'endpoints' ? 'active' : ''} onClick={() => onNavigate('endpoints')}>Destinations</button></div><div className="integration-guide-content">{content[section]}</div></section></div>
 }
 
 function DeliveryDetail({ selected, onRetry }) {
