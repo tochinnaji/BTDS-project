@@ -9,8 +9,10 @@ import { sendPasswordResetEmail, sendWorkspaceInviteEmail } from './email.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
-const origins = new Set([process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173', 'http://127.0.0.1:5173', 'http://127.0.0.1:5174', 'http://127.0.0.1:5175', 'http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175'])
-app.use(cors({ origin: (origin, callback) => callback(null, !origin || origins.has(origin)) }))
+const configuredOrigins = (process.env.CLIENT_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean)
+const origins = new Set([...configuredOrigins, 'http://127.0.0.1:5173', 'http://127.0.0.1:5174', 'http://127.0.0.1:5175', 'http://localhost:5173', 'http://localhost:5174', 'http://localhost:5175'])
+const vercelPreviewOrigin = /^https:\/\/btds-project(?:-[a-z0-9-]+)?\.vercel\.app$/i
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || origins.has(origin) || vercelPreviewOrigin.test(origin)) }))
 app.use(express.json({ limit: '100kb' }))
 
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next)
