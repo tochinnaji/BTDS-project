@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconActivity, IconAlertCircle, IconBell, IconCheck, IconChevronDown,
   IconCircleCheck, IconCode, IconCopy, IconEye, IconEyeOff, IconHelpCircle,
@@ -62,7 +62,7 @@ function displayDelivery(row) {
 function App() {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('wdc_session'))
   const [user, setUser] = useState(null)
-  const [authReady, setAuthReady] = useState(false)
+  const [authReady, setAuthReady] = useState(() => !localStorage.getItem('wdc_session'))
   const [view, setView] = useState('deliveries')
   const [deliveries, setDeliveries] = useState([])
   const [endpoints, setEndpoints] = useState([])
@@ -72,7 +72,7 @@ function App() {
   const [securityAlerts, setSecurityAlerts] = useState([])
   const [workspace, setWorkspace] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState(null)
+  const activeWorkspaceIdRef = useRef(null)
   const [selected, setSelected] = useState(null)
   const [filter, setFilter] = useState('All')
   const [appId, setAppId] = useState(null)
@@ -98,21 +98,22 @@ function App() {
   const filteredDeliveries = useMemo(() => filter === 'All' ? deliveries : deliveries.filter((item) => item.status === filter), [deliveries, filter])
   const deliveredCount = deliveries.filter((item) => item.status === 'Delivered').length
 
-  async function apiFetch(path, options = {}) {
+  const apiFetch = useCallback(async (path, options = {}) => {
     const headers = new Headers(options.headers)
     if (authToken) headers.set('authorization', `Bearer ${authToken}`)
     return fetch(`${API}${path}`, { ...options, headers })
-  }
+  }, [authToken])
 
-  async function loadData(preferredWorkspaceId = activeWorkspaceId) {
+  const loadData = useCallback(async (preferredWorkspaceId) => {
     const appsResponse = await apiFetch('/apps')
     if (appsResponse.status === 401) throw new Error('SESSION_EXPIRED')
     const apps = await appsResponse.json()
-    const activeWorkspace = apps.find((workspace) => workspace.id === preferredWorkspaceId) || apps[0]
+    const currentWorkspaceId = preferredWorkspaceId || activeWorkspaceIdRef.current
+    const activeWorkspace = apps.find((workspace) => workspace.id === currentWorkspaceId) || apps[0]
     if (!activeWorkspace) throw new Error('No workspace is available for this account.')
     setWorkspace(activeWorkspace)
     setWorkspaces(apps)
-    setActiveWorkspaceId(activeWorkspace.id)
+    activeWorkspaceIdRef.current = activeWorkspace.id
     setAppId(activeWorkspace.id)
     const [deliveryRows, endpointRows, eventRows, apiKeyRows, teamResult, alertsResult] = await Promise.all([
       apiFetch(`/deliveries?appId=${activeWorkspace.id}`).then((response) => response.json()),
@@ -130,10 +131,10 @@ function App() {
     setTeam(teamResult)
     setSecurityAlerts(alertsResult)
     setSelected((current) => formatted.find((item) => item.id === current?.id) || formatted[0] || null)
-  }
+  }, [apiFetch])
 
   useEffect(() => {
-    if (!authToken) { setAuthReady(true); return undefined }
+    if (!authToken) return undefined
     apiFetch('/auth/me').then(async (response) => {
       if (!response.ok) throw new Error('SESSION_EXPIRED')
       const result = await response.json()
@@ -143,7 +144,7 @@ function App() {
       if (loadError.message === 'SESSION_EXPIRED') { localStorage.removeItem('wdc_session'); setAuthToken(null) } else setError(loadError.message)
     }).finally(() => setAuthReady(true))
     return undefined
-  }, [authToken])
+  }, [authToken, apiFetch, loadData])
   useEffect(() => {
     if (!notice) return undefined
     const timeoutId = window.setTimeout(() => setNotice(''), 3500)
@@ -305,14 +306,14 @@ function App() {
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || 'Unable to create workspace.')
     localStorage.setItem(`wdc_active_workspace_${user.id}`, result.id)
-    setActiveWorkspaceId(result.id); setView('deliveries'); await loadData(result.id); setNotice(`${result.name} workspace created. Your test receiver is ready.`)
+    activeWorkspaceIdRef.current = result.id; setView('deliveries'); await loadData(result.id); setNotice(`${result.name} workspace created. Your test receiver is ready.`)
   }
 
   async function selectWorkspace(nextWorkspace) {
     setWorkspaceMenuOpen(false)
     setMobileMenuOpen(false)
     localStorage.setItem(`wdc_active_workspace_${user.id}`, nextWorkspace.id)
-    setActiveWorkspaceId(nextWorkspace.id)
+    activeWorkspaceIdRef.current = nextWorkspace.id
     await loadData(nextWorkspace.id)
     setNotice(`Switched to ${nextWorkspace.name}.`)
   }
@@ -345,7 +346,7 @@ function App() {
       setView('deliveries')
       await loadData(remaining[0].id)
     } else {
-      setWorkspace(null); setActiveWorkspaceId(null); setAppId(null); setDeliveries([]); setEndpoints([]); setEvents([]); setApiKeys([]); setTeam(null); setSecurityAlerts([]); setView('new-workspace')
+      setWorkspace(null); activeWorkspaceIdRef.current = null; setAppId(null); setDeliveries([]); setEndpoints([]); setEvents([]); setApiKeys([]); setTeam(null); setSecurityAlerts([]); setView('new-workspace')
     }
     setNotice(`${deletedWorkspace.name} workspace deleted.`)
   }
@@ -378,7 +379,7 @@ function App() {
       {view === 'team' && <TeamView team={team} onInvite={() => setShowInvite(true)} onUpdateRole={updateMemberRole} onRemoveMember={removeMember} />}
       {view === 'events' && <EventsView events={events} onSend={() => setShowEvent(true)} />}
       {view === 'logs' && <LogsView deliveries={deliveries} />}
-      {view === 'settings' && <SettingsView workspace={workspace} endpointCount={endpoints.length} onSave={saveWorkspace} onDelete={deleteWorkspace} />}
+      {view === 'settings' && <SettingsView key={workspace?.id} workspace={workspace} endpointCount={endpoints.length} onSave={saveWorkspace} onDelete={deleteWorkspace} />}
       {view === 'new-workspace' && <NewWorkspaceView onCreate={createWorkspace} onCancel={() => setView('deliveries')} />}
     </section>
 
@@ -472,7 +473,6 @@ function LogsView({ deliveries }) {
 
 function SettingsView({ workspace, endpointCount, onSave, onDelete }) {
   const [name, setName] = useState(workspace?.name || '')
-  useEffect(() => setName(workspace?.name || ''), [workspace?.name])
   if (!workspace) return <section className="resource-view"><div className="empty-state">Loading workspace settings.</div></section>
   return <section className="resource-view settings-view"><div className="page-head"><div><p className="eyebrow">WORKSPACE</p><h1>Settings</h1><p className="subhead">Manage your Webhookly workspace and integration details.</p></div></div><form className="settings-section" onSubmit={(event) => { event.preventDefault(); onSave(name) }}><div><h2>Workspace details</h2><p>Change the name shown across your dashboard.</p></div><label>Workspace name<input value={name} onChange={(event) => setName(event.target.value)} required /></label><button className="primary-button" type="submit"><IconCheck {...iconProps} /> Save changes</button></form><section className="settings-section integration-summary"><div><h2>Integration summary</h2><p>Your workspace includes a test receiver so you can confirm delivery. Add your own endpoint before using it in production.</p></div><div className="settings-facts"><span><IconPlugConnected {...iconProps} /> {endpointCount} active endpoint{endpointCount === 1 ? '' : 's'}</span><span><IconShieldCheck {...iconProps} /> Signed webhook requests</span><span><IconCode {...iconProps} /> PostgreSQL connected</span></div></section><section className="settings-section danger-zone"><div><h2>Delete workspace</h2><p>Permanently remove this workspace and everything inside it. This cannot be undone.</p></div><button className="delete-workspace-button" type="button" onClick={onDelete}><IconTrash {...iconProps} /> Delete workspace</button></section></section>
 }
