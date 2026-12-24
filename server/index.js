@@ -6,6 +6,7 @@ import { pool } from './db.js'
 import { deliver, processDueDeliveries } from './delivery.js'
 import { createSecurityAlert } from './security.js'
 import { sendPasswordResetEmail, sendWorkspaceInviteEmail } from './email.js'
+import { createIngestionRateLimiter, hashApiKey, isActiveApiKey, isRoleAllowed, isTimestampWithinReplayWindow, maxEventsPerMinute } from './policies.js'
 
 const app = express()
 const port = Number(process.env.PORT || 4000)
@@ -16,22 +17,7 @@ app.use(cors({ origin: (origin, callback) => callback(null, !origin || origins.h
 app.use(express.json({ limit: '100kb' }))
 
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next)
-const hashApiKey = (key) => crypto.createHash('sha256').update(key).digest('hex')
-const ingestionLimit = new Map()
-const maxEventsPerMinute = 60
-const replayWindowMs = 5 * 60 * 1000
-
-function allowIngestion(apiKeyId) {
-  const now = Date.now()
-  const entry = ingestionLimit.get(apiKeyId)
-  if (!entry || now >= entry.resetAt) {
-    ingestionLimit.set(apiKeyId, { count: 1, resetAt: now + 60_000 })
-    return { allowed: true, resetAt: now + 60_000 }
-  }
-  if (entry.count >= maxEventsPerMinute) return { allowed: false, resetAt: entry.resetAt }
-  entry.count += 1
-  return { allowed: true, resetAt: entry.resetAt }
-}
+const allowIngestion = createIngestionRateLimiter()
 
 async function workspaceAccess(userId, appId) {
   const { rows } = await pool.query(
@@ -45,7 +31,7 @@ async function workspaceAccess(userId, appId) {
 }
 
 function requireRole(access, roles) {
-  if (!roles.includes(access.role)) { const error = new Error('You do not have permission for this action.'); error.status = 403; throw error }
+  if (!isRoleAllowed(access.role, roles)) { const error = new Error('You do not have permission for this action.'); error.status = 403; throw error }
   return access
 }
 
@@ -340,12 +326,11 @@ app.post('/api/ingest/events', asyncRoute(async (req, res) => {
   const apiKey = req.get('authorization')?.replace(/^Bearer\s+/i, '')
   if (!apiKey) return res.status(401).json({ error: 'Use Authorization: Bearer YOUR_API_KEY' })
   const { rows } = await pool.query('select id, app_id, revoked_at from api_keys where key_hash = $1', [hashApiKey(apiKey)])
-  if (!rows[0] || rows[0].revoked_at) {
+  if (!isActiveApiKey(rows[0])) {
     if (rows[0]?.revoked_at) await createSecurityAlert(rows[0].app_id, 'revoked_key_used', 'Revoked API key used', 'A request was attempted with a revoked API key.')
     return res.status(401).json({ error: 'Invalid or revoked API key' })
   }
-  const timestamp = Date.parse(req.get('webhookly-timestamp') || '')
-  if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > replayWindowMs) {
+  if (!isTimestampWithinReplayWindow(req.get('webhookly-timestamp'))) {
     await createSecurityAlert(rows[0].app_id, 'replay_blocked', 'Expired request blocked', 'An event request used a missing, invalid, or expired timestamp.')
     return res.status(401).json({ error: 'Request timestamp is missing, invalid, or older than 5 minutes.' })
   }
@@ -384,6 +369,13 @@ app.post('/api/deliveries/:id/retry', requireAuth, asyncRoute(async (req, res) =
   requireRole(await workspaceAccess(req.user.id, delivery.app_id), ['owner', 'admin', 'developer'])
   const { rows } = await pool.query(`update deliveries set status = 'pending', response_status = null, response_body = null, next_attempt_at = now() where id = $1 returning *`, [req.params.id])
   res.json(await deliver(rows[0].id))
+}))
+app.get('/api/deliveries/:id/attempts', requireAuth, asyncRoute(async (req, res) => {
+  const delivery = (await pool.query('select events.app_id from deliveries join events on events.id = deliveries.event_id where deliveries.id = $1', [req.params.id])).rows[0]
+  if (!delivery) return res.status(404).json({ error: 'Delivery not found' })
+  await workspaceAccess(req.user.id, delivery.app_id)
+  const { rows } = await pool.query('select attempt_number, status, response_status, response_body, created_at from delivery_attempts where delivery_id = $1 order by attempt_number desc', [req.params.id])
+  res.json(rows)
 }))
 
 app.post('/api/test-receiver', (req, res) => { console.log(`Test receiver accepted ${req.body.type} (${req.body.id})`); res.status(204).end() })

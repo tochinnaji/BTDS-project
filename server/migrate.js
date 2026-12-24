@@ -77,15 +77,28 @@ await pool.query(`
     created_at timestamptz not null default now()
   )
 `)
+await pool.query(`
+  create table if not exists delivery_attempts (
+    id uuid primary key default gen_random_uuid(),
+    delivery_id uuid not null references deliveries(id) on delete cascade,
+    attempt_number integer not null,
+    status text not null check (status in ('delivered', 'pending', 'failed')),
+    response_status integer,
+    response_body text,
+    created_at timestamptz not null default now(),
+    unique (delivery_id, attempt_number)
+  )
+`)
 await pool.query('create index if not exists apps_owner_id_idx on apps(owner_id)')
 await pool.query('create index if not exists sessions_token_hash_idx on sessions(token_hash)')
 await pool.query('create index if not exists security_alerts_app_id_idx on security_alerts(app_id, created_at desc)')
+await pool.query('create index if not exists delivery_attempts_delivery_id_idx on delivery_attempts(delivery_id, created_at desc)')
 
 // Webhookly uses its Express API and a direct server-side database connection.
 // Do not expose workspace, delivery, or credential data through Supabase's public Data API.
 const privateTables = [
   'apps', 'events', 'endpoints', 'deliveries', 'api_keys', 'users', 'sessions',
-  'password_resets', 'workspace_members', 'workspace_invitations', 'security_alerts',
+  'password_resets', 'workspace_members', 'workspace_invitations', 'security_alerts', 'delivery_attempts',
 ]
 for (const table of privateTables) {
   await pool.query(`alter table if exists public.${table} enable row level security`)

@@ -9,6 +9,7 @@
     "start": "node server/index.js",
     "seed": "node server/seed.js",
     "migrate": "node server/migrate.js",
+    "test": "node --test",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"

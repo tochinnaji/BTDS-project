@@ -1,7 +1,6 @@
 import crypto from 'crypto'
 import { pool } from './db.js'
-
-const retryDelaysSeconds = [60, 5 * 60, 30 * 60]
+import { nextDeliveryState } from './policies.js'
 
 const deliveryQuery = `
   select deliveries.id, deliveries.attempts, events.id as event_id, events.event_type, events.payload,
@@ -44,17 +43,19 @@ export async function deliver(deliveryId) {
 }
 
 async function completeAttempt(delivery, { responseStatus = null, responseBody, succeeded }) {
-  const nextAttemptNumber = delivery.attempts + 1
-  const retryDelay = retryDelaysSeconds[nextAttemptNumber - 1]
-  const status = succeeded ? 'delivered' : retryDelay ? 'pending' : 'failed'
-  const nextAttemptAt = retryDelay ? new Date(Date.now() + retryDelay * 1000) : null
+  const outcome = nextDeliveryState({ attempts: delivery.attempts, succeeded })
 
   const { rows } = await pool.query(
     `update deliveries
      set status = $2, attempts = $3, response_status = $4, response_body = $5,
          next_attempt_at = $6, delivered_at = case when $2 = 'delivered' then now() else null end
      where id = $1 returning *`,
-    [delivery.id, status, nextAttemptNumber, responseStatus, responseBody, nextAttemptAt],
+    [delivery.id, outcome.status, outcome.attempts, responseStatus, responseBody, outcome.nextAttemptAt],
+  )
+  await pool.query(
+    `insert into delivery_attempts (delivery_id, attempt_number, status, response_status, response_body)
+     values ($1, $2, $3, $4, $5)`,
+    [delivery.id, outcome.attempts, outcome.status, responseStatus, responseBody],
   )
   return rows[0]
 }

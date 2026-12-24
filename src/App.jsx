@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  IconActivity, IconAlertCircle, IconBell, IconCheck, IconChevronDown,
-  IconCircleCheck, IconCode, IconCopy, IconEye, IconEyeOff, IconHelpCircle,
+  IconActivity, IconAlertCircle, IconBell, IconCalendar, IconChartBar, IconCheck, IconChevronDown,
+  IconCircleCheck, IconCode, IconCommand, IconCopy, IconEye, IconEyeOff, IconHelpCircle,
   IconKey, IconListDetails, IconLogout, IconMenu2, IconPlus, IconPlayerPause,
-  IconPlayerPlay, IconPencil, IconPlugConnected, IconRefresh, IconSend,
+  IconPlayerPlay, IconPencil, IconPlugConnected, IconRefresh, IconSearch, IconSend,
   IconSettings, IconShieldCheck, IconTerminal2, IconTrash, IconUsers, IconX,
 } from '@tabler/icons-react'
 import './App.css'
@@ -75,6 +75,9 @@ function App() {
   const activeWorkspaceIdRef = useRef(null)
   const [selected, setSelected] = useState(null)
   const [filter, setFilter] = useState('All')
+  const [deliverySearch, setDeliverySearch] = useState('')
+  const [deliveryRange, setDeliveryRange] = useState('All time')
+  const [isLoadingData, setIsLoadingData] = useState(false)
   const [appId, setAppId] = useState(null)
   const [eventType, setEventType] = useState('order.created')
   const [showEvent, setShowEvent] = useState(false)
@@ -94,8 +97,19 @@ function App() {
   const [showIntegrationGuide, setShowIntegrationGuide] = useState(false)
   const [guideSection, setGuideSection] = useState('overview')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [showCommandPalette, setShowCommandPalette] = useState(false)
+  const [filterReferenceTime] = useState(() => Date.now())
 
-  const filteredDeliveries = useMemo(() => filter === 'All' ? deliveries : deliveries.filter((item) => item.status === filter), [deliveries, filter])
+  const filteredDeliveries = useMemo(() => {
+    const search = deliverySearch.trim().toLowerCase()
+    const rangeStart = deliveryRange === 'Today' ? new Date(new Date(filterReferenceTime).setHours(0, 0, 0, 0)) : deliveryRange === 'Last 7 days' ? new Date(filterReferenceTime - 7 * 24 * 60 * 60 * 1000) : deliveryRange === 'Last 30 days' ? new Date(filterReferenceTime - 30 * 24 * 60 * 60 * 1000) : null
+    return deliveries.filter((item) => {
+      const matchesStatus = filter === 'All' || item.status === filter
+      const matchesSearch = !search || [item.event, item.endpoint, item.id].some((value) => value?.toLowerCase().includes(search))
+      const matchesRange = !rangeStart || new Date(item.created_at) >= rangeStart
+      return matchesStatus && matchesSearch && matchesRange
+    })
+  }, [deliveries, deliveryRange, deliverySearch, filter, filterReferenceTime])
   const deliveredCount = deliveries.filter((item) => item.status === 'Delivered').length
 
   const apiFetch = useCallback(async (path, options = {}) => {
@@ -105,32 +119,37 @@ function App() {
   }, [authToken])
 
   const loadData = useCallback(async (preferredWorkspaceId) => {
-    const appsResponse = await apiFetch('/apps')
-    if (appsResponse.status === 401) throw new Error('SESSION_EXPIRED')
-    const apps = await appsResponse.json()
-    const currentWorkspaceId = preferredWorkspaceId || activeWorkspaceIdRef.current
-    const activeWorkspace = apps.find((workspace) => workspace.id === currentWorkspaceId) || apps[0]
-    if (!activeWorkspace) throw new Error('No workspace is available for this account.')
-    setWorkspace(activeWorkspace)
-    setWorkspaces(apps)
-    activeWorkspaceIdRef.current = activeWorkspace.id
-    setAppId(activeWorkspace.id)
-    const [deliveryRows, endpointRows, eventRows, apiKeyRows, teamResult, alertsResult] = await Promise.all([
-      apiFetch(`/deliveries?appId=${activeWorkspace.id}`).then((response) => response.json()),
-      apiFetch(`/endpoints?appId=${activeWorkspace.id}`).then((response) => response.json()),
-      apiFetch(`/events?appId=${activeWorkspace.id}`).then((response) => response.json()),
-      apiFetch(`/apps/${activeWorkspace.id}/api-keys`).then((response) => response.json()),
-      apiFetch(`/apps/${activeWorkspace.id}/team`).then((response) => response.ok ? response.json() : null),
-      apiFetch(`/apps/${activeWorkspace.id}/security-alerts`).then((response) => response.ok ? response.json() : []),
-    ])
-    const formatted = deliveryRows.map(displayDelivery)
-    setDeliveries(formatted)
-    setEndpoints(endpointRows)
-    setEvents(eventRows)
-    setApiKeys(apiKeyRows)
-    setTeam(teamResult)
-    setSecurityAlerts(alertsResult)
-    setSelected((current) => formatted.find((item) => item.id === current?.id) || formatted[0] || null)
+    setIsLoadingData(true)
+    try {
+      const appsResponse = await apiFetch('/apps')
+      if (appsResponse.status === 401) throw new Error('SESSION_EXPIRED')
+      const apps = await appsResponse.json()
+      const currentWorkspaceId = preferredWorkspaceId || activeWorkspaceIdRef.current
+      const activeWorkspace = apps.find((workspace) => workspace.id === currentWorkspaceId) || apps[0]
+      if (!activeWorkspace) throw new Error('No workspace is available for this account.')
+      setWorkspace(activeWorkspace)
+      setWorkspaces(apps)
+      activeWorkspaceIdRef.current = activeWorkspace.id
+      setAppId(activeWorkspace.id)
+      const [deliveryRows, endpointRows, eventRows, apiKeyRows, teamResult, alertsResult] = await Promise.all([
+        apiFetch(`/deliveries?appId=${activeWorkspace.id}`).then((response) => response.json()),
+        apiFetch(`/endpoints?appId=${activeWorkspace.id}`).then((response) => response.json()),
+        apiFetch(`/events?appId=${activeWorkspace.id}`).then((response) => response.json()),
+        apiFetch(`/apps/${activeWorkspace.id}/api-keys`).then((response) => response.json()),
+        apiFetch(`/apps/${activeWorkspace.id}/team`).then((response) => response.ok ? response.json() : null),
+        apiFetch(`/apps/${activeWorkspace.id}/security-alerts`).then((response) => response.ok ? response.json() : []),
+      ])
+      const formatted = deliveryRows.map(displayDelivery)
+      setDeliveries(formatted)
+      setEndpoints(endpointRows)
+      setEvents(eventRows)
+      setApiKeys(apiKeyRows)
+      setTeam(teamResult)
+      setSecurityAlerts(alertsResult)
+      setSelected((current) => formatted.find((item) => item.id === current?.id) || formatted[0] || null)
+    } finally {
+      setIsLoadingData(false)
+    }
   }, [apiFetch])
 
   useEffect(() => {
@@ -156,6 +175,15 @@ function App() {
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previousOverflow }
   }, [mobileMenuOpen])
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+      if (event.key === 'Escape') setShowCommandPalette(false)
+      if (event.key === '/' && !isTyping) { event.preventDefault(); setShowCommandPalette(true) }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   async function authenticate(mode, form) {
     const response = await fetch(`${API}/auth/${mode}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(form) })
@@ -301,7 +329,7 @@ function App() {
   }
 
   async function createWorkspace(form) {
-    const slug = form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `workspace-${Date.now()}`
+    const slug = form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `workspace-${globalThis.crypto.randomUUID().slice(0, 8)}`
     const response = await apiFetch('/apps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: form.name, slug }) })
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || 'Unable to create workspace.')
@@ -324,6 +352,12 @@ function App() {
     const result = await response.json()
     if (!response.ok) return setError(result.error || 'Unable to retry delivery.')
     await loadData(); setNotice(result.status === 'pending' ? 'Retry attempted. WDC scheduled the next retry.' : 'Delivery retried.')
+  }
+
+  async function loadDeliveryAttempts(deliveryId) {
+    const response = await apiFetch(`/deliveries/${deliveryId}/attempts`)
+    if (!response.ok) throw new Error('Unable to load delivery attempts.')
+    return response.json()
   }
 
   async function saveWorkspace(name) {
@@ -368,10 +402,10 @@ function App() {
     </aside>
 
     <section className="content">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-menu-button" onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation" title="Navigation"><IconMenu2 {...iconProps} /></button><div className="crumb">Workspace <b>/</b><strong>{view[0].toUpperCase() + view.slice(1)}</strong></div></div><div className="top-actions"><button className="icon-button top-action" aria-label="Notifications" title="Notifications" onClick={() => { setShowNotifications((visible) => !visible); setShowHelp(false) }}><IconBell {...iconProps} /></button><button className="icon-button top-action" aria-label="Help" title="Help" onClick={() => { setShowHelp((visible) => !visible); setShowNotifications(false) }}><IconHelpCircle {...iconProps} /></button><TopPopover type={showNotifications ? 'notifications' : showHelp ? 'help' : null} deliveries={deliveries} onClose={() => { setShowNotifications(false); setShowHelp(false) }} onOpenGuide={(section) => { setGuideSection(section); setShowHelp(false); setShowIntegrationGuide(true) }} /></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="mobile-menu-button" onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation" title="Navigation"><IconMenu2 {...iconProps} /></button><div className="crumb">Workspace <b>/</b><strong>{view[0].toUpperCase() + view.slice(1)}</strong></div></div><div className="top-actions"><button className="command-trigger" onClick={() => setShowCommandPalette(true)} aria-label="Open quick actions" title="Quick actions"><IconCommand {...iconProps} /><span>Quick actions</span><kbd>/</kbd></button><button className="icon-button top-action" aria-label="Notifications" title="Notifications" onClick={() => { setShowNotifications((visible) => !visible); setShowHelp(false) }}><IconBell {...iconProps} /></button><button className="icon-button top-action" aria-label="Help" title="Help" onClick={() => { setShowHelp((visible) => !visible); setShowNotifications(false) }}><IconHelpCircle {...iconProps} /></button><TopPopover type={showNotifications ? 'notifications' : showHelp ? 'help' : null} deliveries={deliveries} onClose={() => { setShowNotifications(false); setShowHelp(false) }} onOpenGuide={(section) => { setGuideSection(section); setShowHelp(false); setShowIntegrationGuide(true) }} /></div></header>
       {notice && <div className="toast"><IconCircleCheck {...iconProps} />{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notification"><IconX {...iconProps} /></button></div>}
       {error && <div className="toast error-toast"><IconAlertCircle {...iconProps} />{error}<button onClick={() => setError('')} aria-label="Dismiss error"><IconX {...iconProps} /></button></div>}
-      {view === 'deliveries' && <DeliveriesView workspace={workspace} endpointCount={endpoints.filter((endpoint) => endpoint.is_active).length} deliveries={filteredDeliveries} selected={selected} setSelected={setSelected} filter={filter} setFilter={setFilter} deliveredCount={deliveredCount} onSend={() => setShowEvent(true)} onRetry={retry} />}
+      {view === 'deliveries' && <DeliveriesView workspace={workspace} endpointCount={endpoints.filter((endpoint) => endpoint.is_active).length} deliveries={filteredDeliveries} allDeliveries={deliveries} selected={selected} setSelected={setSelected} filter={filter} setFilter={setFilter} search={deliverySearch} setSearch={setDeliverySearch} range={deliveryRange} setRange={setDeliveryRange} deliveredCount={deliveredCount} isLoading={isLoadingData} apiKeyCount={apiKeys.filter((key) => !key.revoked_at).length} onSend={() => setShowEvent(true)} onRetry={retry} />}
       {view === 'endpoints' && <EndpointsView endpoints={endpoints} onAdd={() => { setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setShowEndpoint(true) }} onToggle={toggleEndpoint} onEdit={openEditEndpoint} onDelete={deleteEndpoint} onCreateFailure={createFailureDemo} />}
       {view === 'api-keys' && <ApiKeysView apiKeys={apiKeys} onCreate={() => setShowKeyForm(true)} onRevoke={revokeApiKey} onRotate={rotateApiKey} />}
       {view === 'verify' && <SignatureGuideView />}
@@ -383,7 +417,7 @@ function App() {
       {view === 'new-workspace' && <NewWorkspaceView onCreate={createWorkspace} onCancel={() => setView('deliveries')} />}
     </section>
 
-    {view === 'deliveries' && <DeliveryDetail selected={selected} onRetry={retry} />}
+    {view === 'deliveries' && <DeliveryDetail key={selected?.id || 'empty'} selected={selected} onRetry={retry} onLoadAttempts={loadDeliveryAttempts} />}
     {showEvent && <EventModal eventType={eventType} setEventType={setEventType} onClose={() => setShowEvent(false)} onSend={sendEvent} />}
     {showEndpoint && <EndpointModal form={endpointForm} setForm={setEndpointForm} editing={editingEndpoint} onClose={() => { setShowEndpoint(false); setEditingEndpoint(null) }} onSubmit={editingEndpoint ? updateEndpoint : addEndpoint} />}
     {showKeyForm && <ApiKeyModal name={apiKeyName} setName={setApiKeyName} onClose={() => setShowKeyForm(false)} onSubmit={createApiKey} />}
@@ -391,6 +425,7 @@ function App() {
     {showInvite && <InviteModal onClose={() => setShowInvite(false)} onSubmit={createInvite} />}
     {inviteLink && <InviteLinkModal inviteLink={inviteLink} onClose={() => setInviteLink('')} />}
     {showIntegrationGuide && <IntegrationGuideModal section={guideSection} workspace={workspace} apiKeyCount={apiKeys.filter((key) => !key.revoked_at).length} endpointCount={endpoints.filter((endpoint) => endpoint.is_active).length} eventCount={events.length} ingestionUrl={`${API}/ingest/events`} onClose={() => setShowIntegrationGuide(false)} onNavigate={setGuideSection} />}
+    {showCommandPalette && <CommandPalette onClose={() => setShowCommandPalette(false)} onAction={(action) => { setShowCommandPalette(false); if (action === 'event') setShowEvent(true); if (action === 'endpoint') { setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setShowEndpoint(true) } if (action === 'key') setShowKeyForm(true); if (action === 'guide') { setGuideSection('setup'); setShowIntegrationGuide(true) } if (action === 'deliveries') setView('deliveries') }} />}
   </main>
 }
 
@@ -430,12 +465,43 @@ function AuthScreen({ onAuthenticate }) {
   return <main className="auth-page"><section className="auth-panel"><div className="auth-brand"><span className="brand-mark">w</span><strong>webhookly</strong></div><p className="eyebrow">{isReset ? 'ACCOUNT RECOVERY' : isSignup ? 'CREATE YOUR WORKSPACE' : 'WELCOME BACK'}</p><h1>{title}</h1><p className="auth-copy">{description}</p>{inviteToken && !isReset && <p className="invite-banner">You have been invited to join a WDC workspace. Create an account or sign in with the invited email.</p>}{showForm && <form onSubmit={submit} className="auth-form">{isSignup && <label>Full name<input required value={form.name} onChange={update('name')} placeholder="e.g. Amara Okafor" autoComplete="name" /></label>}{mode !== 'reset-confirm' && <label>Email address<input required type="email" value={form.email} onChange={update('email')} placeholder="you@example.com" autoComplete="email" /></label>}{mode !== 'reset-request' && <label>Password<span className="password-input"><input required type={showPassword ? 'text' : 'password'} minLength="8" value={form.password} onChange={update('password')} placeholder="At least 8 characters" autoComplete={isSignup || mode === 'reset-confirm' ? 'new-password' : 'current-password'} /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <IconEyeOff {...iconProps} /> : <IconEye {...iconProps} />}</button></span></label>}{mode === 'reset-confirm' && !resetToken && <p className="auth-error"><IconAlertCircle {...iconProps} />This reset link is missing or invalid. Request a new one.</p>}{error && <p className="auth-error"><IconAlertCircle {...iconProps} />{error}</p>}<button className="primary-button wide" disabled={submitting || (mode === 'reset-confirm' && !resetToken)} type="submit">{submitting ? 'Please wait...' : mode === 'reset-request' ? 'Send reset link' : mode === 'reset-confirm' ? 'Update password' : isSignup ? 'Create account' : 'Sign in'}</button></form>}{mode === 'login' && <button className="auth-switch" onClick={() => { setMode('reset-request'); setError('') }}>Forgot your password?</button>}{isReset ? <button className="auth-switch" onClick={() => { setMode('login'); setError('') }}>Back to sign in</button> : <button className="auth-switch" onClick={() => { setMode(isSignup ? 'login' : 'signup'); setError('') }}>{isSignup ? 'Already have an account? Sign in' : 'New to Webhookly? Create an account'}</button>}</section></main>
 }
 
-function DeliveriesView({ workspace, endpointCount, deliveries, selected, setSelected, filter, setFilter, deliveredCount, onSend, onRetry }) {
+function DeliveryStatus({ item }) {
+  const label = item.status === 'Pending' && item.retryAt ? `Retrying at ${item.retryAt}` : item.status
+  return <span className={`status ${item.color}`}><i />{label}</span>
+}
+
+function DeliveryTrend({ deliveries }) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date()
+    date.setHours(0, 0, 0, 0)
+    date.setDate(date.getDate() - (6 - index))
+    return date
+  })
+  const values = days.map((day) => deliveries.filter((item) => new Date(item.created_at) >= day && new Date(item.created_at) < new Date(day.getTime() + 24 * 60 * 60 * 1000)).length)
+  const maximum = Math.max(...values, 1)
+  return <section className="delivery-trend" aria-label="Delivery volume over the last seven days"><div><p className="eyebrow">LAST 7 DAYS</p><strong>Delivery volume</strong></div><div className="trend-bars">{values.map((value, index) => <div className="trend-bar" key={days[index].toISOString()} title={`${value} deliveries`}><span style={{ height: `${Math.max(10, value / maximum * 100)}%` }} /><small>{days[index].toLocaleDateString([], { weekday: 'narrow' })}</small></div>)}</div></section>
+}
+
+function OnboardingStrip({ apiKeyCount, endpointCount, deliveries, onSend }) {
+  const steps = [apiKeyCount > 0, endpointCount > 0, deliveries.length > 0]
+  if (steps.every(Boolean)) return null
+  return <section className="onboarding-strip"><div><p className="eyebrow">WORKSPACE SETUP</p><strong>Finish your first delivery flow</strong><span>{steps.filter(Boolean).length}/3 complete</span></div><ol>{['Create an API key', 'Add a destination', 'Send an event'].map((label, index) => <li className={steps[index] ? 'complete' : ''} key={label}>{steps[index] ? <IconCheck {...iconProps} /> : <span>{index + 1}</span>}{label}</li>)}</ol><button className="secondary-button" onClick={onSend}>Send test event</button></section>
+}
+
+function DeliveriesView({ workspace, endpointCount, deliveries, allDeliveries, selected, setSelected, filter, setFilter, search, setSearch, range, setRange, deliveredCount, isLoading, apiKeyCount, onSend, onRetry }) {
+  const attentionCount = allDeliveries.filter((item) => item.status !== 'Delivered').length
+  const successRate = allDeliveries.length ? `${Math.round(deliveredCount / allDeliveries.length * 100)}%` : '-'
   return <>
     <div className="page-head"><div><p className="eyebrow">ACTIVITY</p><h1>Deliveries</h1><p className="subhead">Every event your apps have sent, in one reliable place.</p></div><button className="primary-button" onClick={onSend}><IconSend {...iconProps} /> Send test event</button></div>
-    <section className="stats"><div><span className="stat-label">DELIVERED TODAY</span><strong>{deliveredCount}</strong><small className="positive">Live database data</small></div><div><span className="stat-label">SUCCESS RATE</span><strong>{deliveries.length ? `${Math.round(deliveredCount / deliveries.length * 100)}%` : '-'}</strong><small className="positive">For {workspace?.name || 'this workspace'}</small></div><div><span className="stat-label">ACTIVE ENDPOINTS</span><strong>{endpointCount}</strong><small className="positive">Ready to receive events</small></div><div><span className="stat-label">REQUIRES ATTENTION</span><strong className="attention">{deliveries.filter((item) => item.status !== 'Delivered').length}</strong><small className="neutral">Failed or pending deliveries</small></div></section>
-    <section className="delivery-section"><div className="section-toolbar"><div className="tabs">{['All', 'Delivered', 'Failed', 'Pending'].map((item) => <button key={item} className={filter === item ? 'tab active-tab' : 'tab'} onClick={() => setFilter(item)}>{item}</button>)}</div><button className="refresh-button" onClick={() => window.location.reload()}><IconRefresh {...iconProps} /> Refresh</button></div><div className="table-wrap"><table><thead><tr><th>EVENT</th><th>ENDPOINT</th><th>TIME</th><th>STATUS</th><th>RESPONSE</th></tr></thead><tbody>{deliveries.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected-row' : ''} onClick={() => setSelected(item)}><td><strong>{item.event}</strong><small>{item.id.slice(0, 12)}</small></td><td>{item.endpoint}</td><td>{item.time}</td><td><span className={`status ${item.color}`}><i />{item.status}</span></td><td className="response-cell"><code>{item.code}</code>{item.status !== 'Delivered' && <button className="inline-retry" onClick={(event) => { event.stopPropagation(); onRetry(item) }} aria-label={`Retry ${item.event}`} title="Retry now"><IconRefresh {...iconProps} /></button>}</td></tr>)}</tbody></table>{!deliveries.length && <div className="empty-state"><IconActivity size={24} stroke={1.5} /><strong>No deliveries yet</strong><span>Send a test event to create your first webhook delivery.</span></div>}</div></section>
+    <section className="stats"><div><span className="stat-label">DELIVERED TODAY</span><strong>{deliveredCount}</strong><small className="positive">Live workspace data</small></div><div><span className="stat-label">SUCCESS RATE</span><strong>{successRate}</strong><small className="positive">For {workspace?.name || 'this workspace'}</small></div><div><span className="stat-label">ACTIVE ENDPOINTS</span><strong>{endpointCount}</strong><small className="positive">Ready to receive events</small></div><div><span className="stat-label">REQUIRES ATTENTION</span><strong className="attention">{attentionCount}</strong><small className="neutral">Failed or retrying deliveries</small></div></section>
+    <OnboardingStrip apiKeyCount={apiKeyCount} endpointCount={endpointCount} deliveries={allDeliveries} onSend={onSend} />
+    <section className="delivery-insights"><DeliveryTrend deliveries={allDeliveries} /><div className="delivery-insight-copy"><IconChartBar {...iconProps} /><div><strong>Reliability at a glance</strong><span>{attentionCount ? `${attentionCount} ${attentionCount === 1 ? 'delivery needs' : 'deliveries need'} attention.` : 'All recent deliveries are healthy.'}</span></div></div></section>
+    <section className="delivery-section"><div className="section-toolbar"><div className="tabs">{['All', 'Delivered', 'Failed', 'Pending'].map((item) => <button key={item} className={filter === item ? 'tab active-tab' : 'tab'} onClick={() => setFilter(item)}>{item}</button>)}</div><div className="table-actions"><label className="search-field"><IconSearch {...iconProps} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search event or endpoint" aria-label="Search deliveries" /></label><label className="date-filter"><IconCalendar {...iconProps} /><select value={range} onChange={(event) => setRange(event.target.value)} aria-label="Delivery date range"><option>All time</option><option>Today</option><option>Last 7 days</option><option>Last 30 days</option></select></label><button className="refresh-button" onClick={() => window.location.reload()}><IconRefresh {...iconProps} /> Refresh</button></div></div><div className="table-wrap">{isLoading ? <DeliverySkeleton /> : <><table><thead><tr><th>EVENT</th><th>ENDPOINT</th><th>TIME</th><th>STATUS</th><th>RESPONSE</th></tr></thead><tbody>{deliveries.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected-row' : ''} onClick={() => setSelected(item)}><td><strong>{item.event}</strong><small>{item.id.slice(0, 12)}</small></td><td>{item.endpoint}</td><td>{item.time}</td><td><DeliveryStatus item={item} /></td><td className="response-cell"><code>{item.code}</code>{item.status !== 'Delivered' && <button className="inline-retry" onClick={(event) => { event.stopPropagation(); onRetry(item) }} aria-label={`Retry ${item.event}`} title="Retry now"><IconRefresh {...iconProps} /></button>}</td></tr>)}</tbody></table><div className="delivery-mobile-list">{deliveries.map((item) => <button className={`delivery-card ${selected?.id === item.id ? 'selected-row' : ''}`} key={item.id} onClick={() => setSelected(item)}><div><strong>{item.event}</strong><small>{item.endpoint}</small></div><DeliveryStatus item={item} /><div className="delivery-card-meta"><span>{item.time}</span><code>{item.code}</code></div></button>)}</div>{!deliveries.length && <div className="empty-state"><IconActivity size={24} stroke={1.5} /><strong>{search || range !== 'All time' || filter !== 'All' ? 'No matching deliveries' : 'No deliveries yet'}</strong><span>{search || range !== 'All time' || filter !== 'All' ? 'Try clearing a filter or search term.' : 'Send a test event to create your first webhook delivery.'}</span></div>}</>}</div></section>
   </>
+}
+
+function DeliverySkeleton() {
+  return <div className="delivery-skeleton" aria-label="Loading deliveries"><span /><span /><span /><span /><span /></div>
 }
 
 function EndpointsView({ endpoints, onAdd, onToggle, onEdit, onDelete, onCreateFailure }) {
@@ -505,9 +571,28 @@ function IntegrationGuideModal({ section, workspace, apiKeyCount, endpointCount,
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="modal integration-guide" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">WEBHOOKLY GUIDE</p><div className="guide-tabs"><button className={section === 'setup' ? 'active' : ''} onClick={() => onNavigate('setup')}>Setup</button><button className={section === 'overview' ? 'active' : ''} onClick={() => onNavigate('overview')}>How it works</button><button className={section === 'keys' ? 'active' : ''} onClick={() => onNavigate('keys')}>API keys</button><button className={section === 'send' ? 'active' : ''} onClick={() => onNavigate('send')}>Send events</button><button className={section === 'endpoints' ? 'active' : ''} onClick={() => onNavigate('endpoints')}>Destinations</button></div><div className="integration-guide-content">{content[section]}</div></section></div>
 }
 
-function DeliveryDetail({ selected, onRetry }) {
-  const responseMessage = selected?.status === 'Delivered' ? 'Delivered successfully' : selected?.status === 'Pending' && selected.retryAt ? `Retry scheduled for ${selected.retryAt}` : 'Delivery attempt failed'
-  return <aside className="detail-panel">{selected ? <><div className="detail-heading"><div><p className="eyebrow">DELIVERY DETAIL</p><h2>{selected.event}</h2></div><span className={`status ${selected.color}`}><i />{selected.status}</span></div><div className="detail-block"><span>Endpoint</span><strong>{selected.endpoint}</strong><code>{selected.endpoint_url}</code></div><div className="detail-block"><span>Response</span><strong>{selected.code} {selected.status === 'Delivered' ? 'OK' : 'Awaiting response'}</strong><code>{responseMessage}</code></div><div className="payload-title"><span>PAYLOAD</span><button aria-label="Copy payload"><IconCopy {...iconProps} /></button></div><pre>{selected.body}</pre>{selected.status !== 'Delivered' && <div className="detail-footer"><button className="retry-button" onClick={onRetry}><IconRefresh {...iconProps} /> {selected.status === 'Pending' ? 'Retry now' : 'Retry delivery'}</button></div>}</> : <div className="empty-state">Select a delivery to inspect it.</div>}</aside>
+function DeliveryDetail({ selected, onRetry, onLoadAttempts }) {
+  const [tab, setTab] = useState('Payload')
+  const [copied, setCopied] = useState(false)
+  const [attemptHistory, setAttemptHistory] = useState(null)
+  useEffect(() => {
+    if (!selected) return undefined
+    let active = true
+    onLoadAttempts(selected.id).then((attempts) => { if (active) setAttemptHistory(attempts) }).catch(() => { if (active) setAttemptHistory([]) })
+    return () => { active = false }
+  }, [onLoadAttempts, selected])
+  if (!selected) return <aside className="detail-panel"><div className="empty-state">Select a delivery to inspect it.</div></aside>
+  const responseMessage = selected.status === 'Delivered' ? 'Delivered successfully' : selected.status === 'Pending' && selected.retryAt ? `Retry scheduled for ${selected.retryAt}` : 'Delivery attempt failed'
+  const attempts = attemptHistory?.length ? attemptHistory : [{ attempt_number: Math.max(1, selected.attempts || 1), status: selected.status.toLowerCase(), response_status: selected.response_status, response_body: responseMessage }]
+  const copyPayload = async () => { await navigator.clipboard.writeText(selected.body); setCopied(true) }
+  return <aside className="detail-panel"><div className="detail-heading"><div><p className="eyebrow">DELIVERY DETAIL</p><h2>{selected.event}</h2></div><DeliveryStatus item={selected} /></div><div className="detail-block"><span>Endpoint</span><strong>{selected.endpoint}</strong><code>{selected.endpoint_url}</code></div><div className="detail-tabs">{['Payload', 'Headers', 'Response', 'Attempts'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}</div>{tab === 'Payload' && <><div className="payload-title"><span>PAYLOAD</span><button onClick={copyPayload} aria-label="Copy payload" title="Copy payload">{copied ? <IconCheck {...iconProps} /> : <IconCopy {...iconProps} />}</button></div><pre>{selected.body}</pre></>}{tab === 'Headers' && <div className="detail-code"><strong>webhookly-event</strong><code>{selected.event}</code><strong>webhookly-signature</strong><code>sha256=protected-signature</code><small>Webhookly signs every outgoing request with this endpoint’s private secret.</small></div>}{tab === 'Response' && <div className="detail-code"><strong>{selected.code} {selected.status === 'Delivered' ? 'OK' : 'Response'}</strong><code>{responseMessage}</code><small>{selected.status === 'Pending' ? 'The receiver did not accept this attempt yet.' : 'Latest response stored for this delivery.'}</small></div>}{tab === 'Attempts' && <ol className="attempt-timeline">{attempts.map((attempt) => <li key={attempt.attempt_number} className={attempt.status === 'delivered' ? 'green' : attempt.status === 'failed' ? 'red' : 'amber'}><span>{attempt.attempt_number}</span><div><strong>Attempt {attempt.attempt_number}{attempt.response_status ? ` · ${attempt.response_status}` : ''}</strong><small>{attempt.response_body || (attempt.status === 'pending' ? 'Retry scheduled after this attempt.' : 'No response body returned.')}</small></div></li>)}</ol>}{selected.status !== 'Delivered' && <div className="detail-footer"><button className="retry-button" onClick={onRetry}><IconRefresh {...iconProps} /> {selected.status === 'Pending' ? 'Retry now' : 'Retry delivery'}</button></div>}</aside>
+}
+
+function CommandPalette({ onClose, onAction }) {
+  const actions = [
+    ['event', 'Send test event', IconSend], ['endpoint', 'Add endpoint', IconPlugConnected], ['key', 'Create API key', IconKey], ['guide', 'Open setup guide', IconHelpCircle], ['deliveries', 'View deliveries', IconActivity],
+  ]
+  return <div className="modal-backdrop command-backdrop" onMouseDown={onClose}><section className="command-palette" onMouseDown={(event) => event.stopPropagation()}><div className="command-heading"><IconSearch {...iconProps} /><span>Quick actions</span><kbd>Esc</kbd></div>{actions.map(([id, label, Icon]) => <button key={id} onClick={() => onAction(id)}><Icon {...iconProps} /><span>{label}</span><IconChevronDown {...iconProps} /></button>)}</section></div>
 }
 
 function EventModal({ eventType, setEventType, onClose, onSend }) { return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">TEST EVENT</p><h2>Send a sample event</h2><p>Webhookly will deliver this event to your active endpoints.</p><label>Event type<select value={eventType} onChange={(event) => setEventType(event.target.value)}><option>order.created</option><option>stock.low</option><option>payment.succeeded</option></select></label><button className="primary-button wide" onClick={onSend}><IconSend {...iconProps} /> Send event</button></div></div> }
