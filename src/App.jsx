@@ -99,6 +99,7 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showCommandPalette, setShowCommandPalette] = useState(false)
   const [filterReferenceTime] = useState(() => Date.now())
+  const [activeAction, setActiveAction] = useState('')
 
   const filteredDeliveries = useMemo(() => {
     const search = deliverySearch.trim().toLowerCase()
@@ -206,8 +207,8 @@ function App() {
   async function sendEvent() {
     if (!appId) return setError('The TKC Foods demo is not ready yet.')
     setError('')
-    setShowEvent(false)
-    setNotice(`Sending ${eventType}...`)
+    setNotice('')
+    setActiveAction('event')
     try {
       const response = await apiFetch('/events', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -216,10 +217,12 @@ function App() {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Unable to send event.')
       await loadData()
+      setShowEvent(false)
       setNotice(result.deliveries.some((delivery) => delivery.status === 'pending') ? `${eventType} is queued for retry.` : `${eventType} was delivered.`)
     } catch (sendError) {
-      setNotice('')
       setError(sendError.message)
+    } finally {
+      setActiveAction('')
     }
   }
 
@@ -227,12 +230,19 @@ function App() {
     event.preventDefault()
     if (!appId) return
     setError(''); setNotice('')
-    const response = await apiFetch('/endpoints', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ appId, ...endpointForm }),
-    })
-    if (!response.ok) return setError((await response.json()).error || 'Unable to add endpoint.')
-    await loadData(); setShowEndpoint(false); setEndpointForm({ name: '', url: '', signingSecret: '' }); setNotice('Endpoint added successfully.')
+    setActiveAction('endpoint')
+    try {
+      const response = await apiFetch('/endpoints', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ appId, ...endpointForm }),
+      })
+      if (!response.ok) throw new Error((await response.json()).error || 'Unable to add endpoint.')
+      await loadData(); setShowEndpoint(false); setEndpointForm({ name: '', url: '', signingSecret: '' }); setNotice('Endpoint added successfully.')
+    } catch (endpointError) {
+      setError(endpointError.message)
+    } finally {
+      setActiveAction('')
+    }
   }
 
   async function toggleEndpoint(endpoint) {
@@ -264,11 +274,18 @@ function App() {
     if (!editingEndpoint) return
     const body = { name: endpointForm.name, url: endpointForm.url }
     if (endpointForm.signingSecret) body.signingSecret = endpointForm.signingSecret
-    const response = await apiFetch(`/endpoints/${editingEndpoint.id}`, {
-      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    })
-    if (!response.ok) return setError((await response.json()).error || 'Unable to update endpoint.')
-    await loadData(); setShowEndpoint(false); setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setNotice('Endpoint updated.')
+    setActiveAction('endpoint')
+    try {
+      const response = await apiFetch(`/endpoints/${editingEndpoint.id}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new Error((await response.json()).error || 'Unable to update endpoint.')
+      await loadData(); setShowEndpoint(false); setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setNotice('Endpoint updated.')
+    } catch (endpointError) {
+      setError(endpointError.message)
+    } finally {
+      setActiveAction('')
+    }
   }
 
   async function deleteEndpoint(endpoint) {
@@ -280,13 +297,20 @@ function App() {
 
   async function createApiKey(event) {
     event.preventDefault()
-    const response = await apiFetch(`/apps/${appId}/api-keys`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: apiKeyName }),
-    })
-    const result = await response.json()
-    if (!response.ok) return setError(result.error || 'Unable to create API key.')
-    setShowKeyForm(false); setApiKeyName(''); setNewApiKey(result.apiKey)
-    await loadData()
+    setActiveAction('api-key')
+    try {
+      const response = await apiFetch(`/apps/${appId}/api-keys`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: apiKeyName }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to create API key.')
+      setShowKeyForm(false); setApiKeyName(''); setNewApiKey(result.apiKey)
+      await loadData()
+    } catch (keyError) {
+      setError(keyError.message)
+    } finally {
+      setActiveAction('')
+    }
   }
 
   async function revokeApiKey(key) {
@@ -389,7 +413,7 @@ function App() {
     ['deliveries', 'Deliveries', IconActivity], ['events', 'Events', IconListDetails], ['endpoints', 'Endpoints', IconPlugConnected], ['api-keys', 'API Keys', IconKey], ['verify', 'Verify', IconShieldCheck], ['security', 'Security', IconAlertCircle], ['team', 'Team', IconUsers], ['logs', 'Logs', IconTerminal2],
   ]
 
-  if (!authReady) return <main className="auth-page"><div className="auth-loading">Loading Webhookly...</div></main>
+  if (!authReady) return <LoadingScreen />
   if (!user) return <AuthScreen onAuthenticate={authenticate} />
 
   return <main className="app-shell">
@@ -418,15 +442,23 @@ function App() {
     </section>
 
     {view === 'deliveries' && <DeliveryDetail key={selected?.id || 'empty'} selected={selected} onRetry={retry} onLoadAttempts={loadDeliveryAttempts} />}
-    {showEvent && <EventModal eventType={eventType} setEventType={setEventType} onClose={() => setShowEvent(false)} onSend={sendEvent} />}
-    {showEndpoint && <EndpointModal form={endpointForm} setForm={setEndpointForm} editing={editingEndpoint} onClose={() => { setShowEndpoint(false); setEditingEndpoint(null) }} onSubmit={editingEndpoint ? updateEndpoint : addEndpoint} />}
-    {showKeyForm && <ApiKeyModal name={apiKeyName} setName={setApiKeyName} onClose={() => setShowKeyForm(false)} onSubmit={createApiKey} />}
+    {showEvent && <EventModal eventType={eventType} setEventType={setEventType} submitting={activeAction === 'event'} onClose={() => setShowEvent(false)} onSend={sendEvent} />}
+    {showEndpoint && <EndpointModal form={endpointForm} setForm={setEndpointForm} editing={editingEndpoint} submitting={activeAction === 'endpoint'} onClose={() => { setShowEndpoint(false); setEditingEndpoint(null) }} onSubmit={editingEndpoint ? updateEndpoint : addEndpoint} />}
+    {showKeyForm && <ApiKeyModal name={apiKeyName} setName={setApiKeyName} submitting={activeAction === 'api-key'} onClose={() => setShowKeyForm(false)} onSubmit={createApiKey} />}
     {newApiKey && <NewApiKeyModal apiKey={newApiKey} onClose={() => setNewApiKey('')} />}
     {showInvite && <InviteModal onClose={() => setShowInvite(false)} onSubmit={createInvite} />}
     {inviteLink && <InviteLinkModal inviteLink={inviteLink} onClose={() => setInviteLink('')} />}
     {showIntegrationGuide && <IntegrationGuideModal section={guideSection} workspace={workspace} apiKeyCount={apiKeys.filter((key) => !key.revoked_at).length} endpointCount={endpoints.filter((endpoint) => endpoint.is_active).length} eventCount={events.length} ingestionUrl={`${API}/ingest/events`} onClose={() => setShowIntegrationGuide(false)} onNavigate={setGuideSection} />}
     {showCommandPalette && <CommandPalette onClose={() => setShowCommandPalette(false)} onAction={(action) => { setShowCommandPalette(false); if (action === 'event') setShowEvent(true); if (action === 'endpoint') { setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setShowEndpoint(true) } if (action === 'key') setShowKeyForm(true); if (action === 'guide') { setGuideSection('setup'); setShowIntegrationGuide(true) } if (action === 'deliveries') setView('deliveries') }} />}
   </main>
+}
+
+function ChasingSquares() {
+  return <span className="chasing-squares" aria-label="Processing"><i /><i /><i /></span>
+}
+
+function LoadingScreen() {
+  return <main className="auth-page"><section className="webhookly-loader" aria-label="Loading Webhookly"><div className="dot-grid-wave">{Array.from({ length: 9 }, (_, index) => <i key={index} style={{ '--dot-delay': `${index * 70}ms` }} />)}</div><div className="loading-wordmark"><span>webhookly</span><b>.</b><b>.</b><b>.</b></div></section></main>
 }
 
 function AuthScreen({ onAuthenticate }) {
@@ -462,7 +494,7 @@ function AuthScreen({ onAuthenticate }) {
   const title = mode === 'reset-sent' ? 'Check your inbox.' : mode === 'reset-request' ? 'Reset your password.' : mode === 'reset-confirm' ? 'Choose a new password.' : isSignup ? 'Start sending reliable webhooks.' : 'Sign in to Webhookly.'
   const description = mode === 'reset-sent' ? 'If that email belongs to a Webhookly account, a secure reset link is on its way.' : mode === 'reset-request' ? 'Enter your email and we will prepare a secure reset link.' : mode === 'reset-confirm' ? 'Create a new password with at least 8 characters.' : isSignup ? 'Deliver every important event with signed requests, clear delivery logs, and automatic retries when systems are unavailable.' : 'Step back into your command center for reliable, secure event delivery.'
   const showForm = mode !== 'reset-sent'
-  return <main className="auth-page"><section className="auth-panel"><div className="auth-brand"><span className="brand-mark">w</span><strong>webhookly</strong></div><p className="eyebrow">{isReset ? 'ACCOUNT RECOVERY' : isSignup ? 'CREATE YOUR WORKSPACE' : 'WELCOME BACK'}</p><h1>{title}</h1><p className="auth-copy">{description}</p>{inviteToken && !isReset && <p className="invite-banner">You have been invited to join a WDC workspace. Create an account or sign in with the invited email.</p>}{showForm && <form onSubmit={submit} className="auth-form">{isSignup && <label>Full name<input required value={form.name} onChange={update('name')} placeholder="e.g. Amara Okafor" autoComplete="name" /></label>}{mode !== 'reset-confirm' && <label>Email address<input required type="email" value={form.email} onChange={update('email')} placeholder="you@example.com" autoComplete="email" /></label>}{mode !== 'reset-request' && <label>Password<span className="password-input"><input required type={showPassword ? 'text' : 'password'} minLength="8" value={form.password} onChange={update('password')} placeholder="At least 8 characters" autoComplete={isSignup || mode === 'reset-confirm' ? 'new-password' : 'current-password'} /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <IconEyeOff {...iconProps} /> : <IconEye {...iconProps} />}</button></span></label>}{mode === 'reset-confirm' && !resetToken && <p className="auth-error"><IconAlertCircle {...iconProps} />This reset link is missing or invalid. Request a new one.</p>}{error && <p className="auth-error"><IconAlertCircle {...iconProps} />{error}</p>}<button className="primary-button wide" disabled={submitting || (mode === 'reset-confirm' && !resetToken)} type="submit">{submitting ? 'Please wait...' : mode === 'reset-request' ? 'Send reset link' : mode === 'reset-confirm' ? 'Update password' : isSignup ? 'Create account' : 'Sign in'}</button></form>}{mode === 'login' && <button className="auth-switch" onClick={() => { setMode('reset-request'); setError('') }}>Forgot your password?</button>}{isReset ? <button className="auth-switch" onClick={() => { setMode('login'); setError('') }}>Back to sign in</button> : <button className="auth-switch" onClick={() => { setMode(isSignup ? 'login' : 'signup'); setError('') }}>{isSignup ? 'Already have an account? Sign in' : 'New to Webhookly? Create an account'}</button>}</section></main>
+  return <main className="auth-page"><section className="auth-panel"><div className="auth-brand"><span className="brand-mark">w</span><strong>webhookly</strong></div><p className="eyebrow">{isReset ? 'ACCOUNT RECOVERY' : isSignup ? 'CREATE YOUR WORKSPACE' : 'WELCOME BACK'}</p><h1>{title}</h1><p className="auth-copy">{description}</p>{inviteToken && !isReset && <p className="invite-banner">You have been invited to join a WDC workspace. Create an account or sign in with the invited email.</p>}{showForm && <form onSubmit={submit} className={error ? 'auth-form form-has-error' : 'auth-form'}>{isSignup && <label>Full name<input required value={form.name} onChange={update('name')} placeholder="e.g. Amara Okafor" autoComplete="name" /></label>}{mode !== 'reset-confirm' && <label>Email address<input required type="email" value={form.email} onChange={update('email')} placeholder="you@example.com" autoComplete="email" /></label>}{mode !== 'reset-request' && <label>Password<span className="password-input"><input required type={showPassword ? 'text' : 'password'} minLength="8" value={form.password} onChange={update('password')} placeholder="At least 8 characters" autoComplete={isSignup || mode === 'reset-confirm' ? 'new-password' : 'current-password'} /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <IconEyeOff {...iconProps} /> : <IconEye {...iconProps} />}</button></span></label>}{mode === 'reset-confirm' && !resetToken && <p className="auth-error"><IconAlertCircle {...iconProps} />This reset link is missing or invalid. Request a new one.</p>}{error && <p className="auth-error"><IconAlertCircle {...iconProps} />{error}</p>}<button className="primary-button wide" disabled={submitting || (mode === 'reset-confirm' && !resetToken)} type="submit">{submitting ? <><ChasingSquares /> Please wait...</> : mode === 'reset-request' ? 'Send reset link' : mode === 'reset-confirm' ? 'Update password' : isSignup ? 'Create account' : 'Sign in'}</button></form>}{mode === 'login' && <button className="auth-switch" onClick={() => { setMode('reset-request'); setError('') }}>Forgot your password?</button>}{isReset ? <button className="auth-switch" onClick={() => { setMode('login'); setError('') }}>Back to sign in</button> : <button className="auth-switch" onClick={() => { setMode(isSignup ? 'login' : 'signup'); setError('') }}>{isSignup ? 'Already have an account? Sign in' : 'New to Webhookly? Create an account'}</button>}</section></main>
 }
 
 function DeliveryStatus({ item }) {
@@ -595,11 +627,11 @@ function CommandPalette({ onClose, onAction }) {
   return <div className="modal-backdrop command-backdrop" onMouseDown={onClose}><section className="command-palette" onMouseDown={(event) => event.stopPropagation()}><div className="command-heading"><IconSearch {...iconProps} /><span>Quick actions</span><kbd>Esc</kbd></div>{actions.map(([id, label, Icon]) => <button key={id} onClick={() => onAction(id)}><Icon {...iconProps} /><span>{label}</span><IconChevronDown {...iconProps} /></button>)}</section></div>
 }
 
-function EventModal({ eventType, setEventType, onClose, onSend }) { return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">TEST EVENT</p><h2>Send a sample event</h2><p>Webhookly will deliver this event to your active endpoints.</p><label>Event type<select value={eventType} onChange={(event) => setEventType(event.target.value)}><option>order.created</option><option>stock.low</option><option>payment.succeeded</option></select></label><button className="primary-button wide" onClick={onSend}><IconSend {...iconProps} /> Send event</button></div></div> }
+function EventModal({ eventType, setEventType, submitting, onClose, onSend }) { return <div className="modal-backdrop" onMouseDown={submitting ? undefined : onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} disabled={submitting} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">TEST EVENT</p><h2>Send a sample event</h2><p>Webhookly will deliver this event to your active endpoints.</p><label>Event type<select disabled={submitting} value={eventType} onChange={(event) => setEventType(event.target.value)}><option>order.created</option><option>stock.low</option><option>payment.succeeded</option></select></label><button className="primary-button wide" disabled={submitting} onClick={onSend}>{submitting ? <><ChasingSquares /> Sending event...</> : <><IconSend {...iconProps} /> Send event</>}</button></div></div> }
 
-function EndpointModal({ form, setForm, editing, onClose, onSubmit }) { const update = (key) => (event) => setForm({ ...form, [key]: event.target.value }); return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={(event) => event.stopPropagation()} onSubmit={onSubmit}><button type="button" className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">{editing ? 'EDIT ENDPOINT' : 'NEW ENDPOINT'}</p><h2>{editing ? 'Update destination' : 'Add a destination'}</h2><p>Webhookly signs every request before sending it to this URL.</p><label>Endpoint name<input required value={form.name} onChange={update('name')} placeholder="e.g. Warehouse alerts" /></label><label>Webhook URL<input required type="url" value={form.url} onChange={update('url')} placeholder="https://example.com/webhooks/orders" /></label><label>Signing secret<input required={!editing} type="password" value={form.signingSecret} onChange={update('signingSecret')} placeholder={editing ? 'Leave blank to keep the current secret' : 'Create a private secret'} /></label><button className="primary-button wide" type="submit">{editing ? <IconCheck {...iconProps} /> : <IconPlus {...iconProps} />}{editing ? ' Save endpoint' : ' Add endpoint'}</button></form></div> }
+function EndpointModal({ form, setForm, editing, submitting, onClose, onSubmit }) { const update = (key) => (event) => setForm({ ...form, [key]: event.target.value }); return <div className="modal-backdrop" onMouseDown={submitting ? undefined : onClose}><form className="modal" onMouseDown={(event) => event.stopPropagation()} onSubmit={onSubmit}><button type="button" className="modal-close" onClick={onClose} disabled={submitting} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">{editing ? 'EDIT ENDPOINT' : 'NEW ENDPOINT'}</p><h2>{editing ? 'Update destination' : 'Add a destination'}</h2><p>Webhookly signs every request before sending it to this URL.</p><label>Endpoint name<input disabled={submitting} required value={form.name} onChange={update('name')} placeholder="e.g. Warehouse alerts" /></label><label>Webhook URL<input disabled={submitting} required type="url" value={form.url} onChange={update('url')} placeholder="https://example.com/webhooks/orders" /></label><label>Signing secret<input disabled={submitting} required={!editing} type="password" value={form.signingSecret} onChange={update('signingSecret')} placeholder={editing ? 'Leave blank to keep the current secret' : 'Create a private secret'} /></label><button className="primary-button wide" disabled={submitting} type="submit">{submitting ? <><ChasingSquares /> {editing ? 'Saving endpoint...' : 'Adding endpoint...'}</> : <>{editing ? <IconCheck {...iconProps} /> : <IconPlus {...iconProps} />}{editing ? ' Save endpoint' : ' Add endpoint'}</>}</button></form></div> }
 
-function ApiKeyModal({ name, setName, onClose, onSubmit }) { return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={(event) => event.stopPropagation()} onSubmit={onSubmit}><button type="button" className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">NEW API KEY</p><h2>Name this key</h2><p>Use a descriptive name so you know which system uses it.</p><label>Key name<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. TKC Foods production" /></label><button className="primary-button wide" type="submit"><IconKey {...iconProps} /> Create key</button></form></div> }
+function ApiKeyModal({ name, setName, submitting, onClose, onSubmit }) { return <div className="modal-backdrop" onMouseDown={submitting ? undefined : onClose}><form className="modal" onMouseDown={(event) => event.stopPropagation()} onSubmit={onSubmit}><button type="button" className="modal-close" onClick={onClose} disabled={submitting} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">NEW API KEY</p><h2>Name this key</h2><p>Use a descriptive name so you know which system uses it.</p><label>Key name<input disabled={submitting} required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. TKC Foods production" /></label><button className="primary-button wide" disabled={submitting} type="submit">{submitting ? <><ChasingSquares /> Creating key...</> : <><IconKey {...iconProps} /> Create key</>}</button></form></div> }
 
 function NewApiKeyModal({ apiKey, onClose }) { const [copied, setCopied] = useState(false); async function copyKey() { await navigator.clipboard.writeText(apiKey); setCopied(true) } return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Close"><IconX {...iconProps} /></button><p className="eyebrow">COPY THIS NOW</p><h2>Your API key is ready</h2><p>This is the only time WDC will show the full key.</p><code className="new-api-key">{apiKey}</code><button className="primary-button wide" onClick={copyKey}>{copied ? <IconCheck {...iconProps} /> : <IconCopy {...iconProps} />} {copied ? 'API key copied' : 'Copy API key'}</button></div></div> }
 

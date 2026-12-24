@@ -1208,6 +1208,95 @@
   font-size: 13px;
   color: #5e6f69;
 }
+
+/* Focused feedback motion for authentication and network actions. */
+.form-has-error,
+.error-toast,
+.new-workspace-error {
+  animation: error-shake 360ms ease-in-out;
+}
+.chasing-squares {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 5px);
+  gap: 3px;
+  align-items: center;
+  height: 12px;
+}
+.chasing-squares i {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+  animation: square-chase 720ms ease-in-out infinite;
+}
+.chasing-squares i:nth-child(2) { animation-delay: 100ms; opacity: .82; }
+.chasing-squares i:nth-child(3) { animation-delay: 200ms; opacity: .64; }
+.webhookly-loader {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  color: #173b35;
+}
+.dot-grid-wave {
+  display: grid;
+  grid-template-columns: repeat(3, 8px);
+  gap: 7px;
+  padding: 17px;
+  border: 1px solid #d7e7e1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 15px 35px rgba(20, 55, 46, .08);
+}
+.dot-grid-wave i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #58aa96;
+  animation: dot-grid-wave 1.35s ease-in-out infinite;
+  animation-delay: var(--dot-delay);
+}
+.loading-wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  font-size: 16px;
+  font-weight: 780;
+  letter-spacing: 0;
+}
+.loading-wordmark b {
+  color: #27836f;
+  animation: loading-dot-drop 900ms ease-in-out infinite;
+}
+.loading-wordmark b:nth-child(2) { animation-delay: 120ms; }
+.loading-wordmark b:nth-child(3) { animation-delay: 240ms; }
+@keyframes error-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(3px); }
+  75% { transform: translateX(-1px); }
+}
+@keyframes square-chase {
+  0%, 100% { transform: translateY(0) scale(.78); opacity: .5; }
+  50% { transform: translateY(-3px) scale(1); opacity: 1; }
+}
+@keyframes dot-grid-wave {
+  0%, 100% { transform: translateY(0); opacity: .38; }
+  45% { transform: translateY(-6px); opacity: 1; }
+}
+@keyframes loading-dot-drop {
+  0%, 100% { transform: translateY(0); opacity: .35; }
+  45% { transform: translateY(4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .form-has-error,
+  .error-toast,
+  .new-workspace-error,
+  .chasing-squares i,
+  .dot-grid-wave i,
+  .loading-wordmark b {
+    animation: none;
+  }
+}
 @media (max-width: 760px) {
   .auth-page {
     padding: 18px;
