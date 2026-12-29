@@ -937,7 +937,42 @@
   background: transparent;
   color: #28423a;
   padding: 5px;
-  border-radius: 4px;
+  border-radius: 6px;
+  transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+.mobile-menu-button:hover {
+  background: #edf7f3;
+  color: #176c5c;
+}
+.mobile-menu-button:active {
+  transform: scale(.94);
+}
+.menu-glyph {
+  position: relative;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+}
+.menu-glyph svg {
+  position: absolute;
+  transition: opacity .2s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
+}
+.menu-glyph svg:first-child {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+.menu-glyph svg:last-child {
+  opacity: 0;
+  transform: rotate(-90deg) scale(.45);
+}
+.mobile-menu-button.is-open .menu-glyph svg:first-child {
+  opacity: 0;
+  transform: rotate(90deg) scale(.45);
+}
+.mobile-menu-button.is-open .menu-glyph svg:last-child {
+  opacity: 1;
+  transform: rotate(45deg) scale(1);
 }
 .mobile-nav-backdrop {
   display: none;
@@ -1416,7 +1451,7 @@
     scrollbar-width: none;
     -ms-overflow-style: none;
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1);
     box-shadow: 10px 0 30px rgba(15, 45, 37, 0.2);
   }
   .sidebar::-webkit-scrollbar {
@@ -1459,6 +1494,15 @@
     inset: 0;
     border: 0;
     background: rgba(10, 31, 26, 0.42);
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+    transition: opacity .28s ease, visibility .28s ease;
+  }
+  .mobile-nav-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
   }
   .mobile-menu-button {
     display: grid;
