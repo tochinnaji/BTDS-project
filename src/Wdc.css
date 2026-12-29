@@ -940,6 +940,28 @@
   border-radius: 6px;
   transition: background .2s ease, color .2s ease, transform .2s ease;
 }
+.drawer-header {
+  display: contents;
+}
+.drawer-close-button {
+  display: none;
+  border: 0;
+  background: transparent;
+  color: #b9cbc5;
+  padding: 5px;
+  border-radius: 6px;
+  transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+.drawer-close-button:hover {
+  background: #285349;
+  color: #fff;
+}
+.drawer-close-button:active {
+  transform: scale(.92);
+}
+.drawer-close-button svg {
+  transform: rotate(45deg);
+}
 .mobile-menu-button:hover {
   background: #edf7f3;
   color: #176c5c;
@@ -1505,6 +1527,20 @@
     visibility: visible;
   }
   .mobile-menu-button {
+    display: grid;
+    place-items: center;
+  }
+  .drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 5px 12px;
+  }
+  .drawer-header .brand {
+    padding: 0;
+  }
+  .drawer-close-button {
     display: grid;
     place-items: center;
   }
