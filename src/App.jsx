@@ -83,6 +83,7 @@ function App() {
   const [showEvent, setShowEvent] = useState(false)
   const [showEndpoint, setShowEndpoint] = useState(false)
   const [editingEndpoint, setEditingEndpoint] = useState(null)
+  const [endpointPendingDelete, setEndpointPendingDelete] = useState(null)
   const [showKeyForm, setShowKeyForm] = useState(false)
   const [apiKeyName, setApiKeyName] = useState('')
   const [newApiKey, setNewApiKey] = useState('')
@@ -289,7 +290,13 @@ function App() {
   }
 
   async function deleteEndpoint(endpoint) {
-    if (!window.confirm(`Remove ${endpoint.name}? Past delivery logs will be kept.`)) return
+    setEndpointPendingDelete(endpoint)
+  }
+
+  async function confirmDeleteEndpoint() {
+    if (!endpointPendingDelete) return
+    const endpoint = endpointPendingDelete
+    setEndpointPendingDelete(null)
     const response = await apiFetch(`/endpoints/${endpoint.id}`, { method: 'DELETE' })
     if (!response.ok) return setError((await response.json()).error || 'Unable to remove endpoint.')
     await loadData(); setNotice(`${endpoint.name} was removed.`)
@@ -448,6 +455,7 @@ function App() {
     {newApiKey && <NewApiKeyModal apiKey={newApiKey} onClose={() => setNewApiKey('')} />}
     {showInvite && <InviteModal onClose={() => setShowInvite(false)} onSubmit={createInvite} />}
     {inviteLink && <InviteLinkModal inviteLink={inviteLink} onClose={() => setInviteLink('')} />}
+    {endpointPendingDelete && <DeleteEndpointModal endpoint={endpointPendingDelete} onCancel={() => setEndpointPendingDelete(null)} onConfirm={confirmDeleteEndpoint} />}
     {showIntegrationGuide && <IntegrationGuideModal section={guideSection} workspace={workspace} apiKeyCount={apiKeys.filter((key) => !key.revoked_at).length} endpointCount={endpoints.filter((endpoint) => endpoint.is_active).length} eventCount={events.length} ingestionUrl={`${API}/ingest/events`} onClose={() => setShowIntegrationGuide(false)} onNavigate={setGuideSection} />}
     {showCommandPalette && <CommandPalette onClose={() => setShowCommandPalette(false)} onAction={(action) => { setShowCommandPalette(false); if (action === 'event') setShowEvent(true); if (action === 'endpoint') { setEditingEndpoint(null); setEndpointForm({ name: '', url: '', signingSecret: '' }); setShowEndpoint(true) } if (action === 'key') setShowKeyForm(true); if (action === 'guide') { setGuideSection('setup'); setShowIntegrationGuide(true) } if (action === 'deliveries') setView('deliveries') }} />}
   </main>
@@ -578,6 +586,10 @@ function SettingsView({ workspace, endpointCount, onSave, onDelete }) {
 function NewWorkspaceView({ onCreate, onCancel }) { const [name, setName] = useState(''); const [error, setError] = useState(''); const [submitting, setSubmitting] = useState(false); return <section className="resource-view new-workspace-view"><div className="page-head"><div><p className="eyebrow">NEW WORKSPACE</p><h1>Register your company</h1><p className="subhead">Give each company its own apps, endpoints, API keys, deliveries, and staff.</p></div></div><form className="settings-section" onSubmit={async (event) => { event.preventDefault(); setError(''); setSubmitting(true); try { await onCreate({ name }) } catch (workspaceError) { setError(workspaceError.message) } finally { setSubmitting(false) } }}><div><h2>Company details</h2><p>Use the name your team will recognize in the workspace switcher.</p></div><label>Company or workspace name<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Acme Payments" /></label>{error && <p className="auth-error new-workspace-error"><IconAlertCircle {...iconProps} />{error}</p>}<div className="workspace-page-actions"><button className="primary-button" disabled={submitting} type="submit"><IconPlus {...iconProps} /> {submitting ? 'Creating workspace...' : 'Create workspace'}</button><button className="secondary-button" type="button" onClick={onCancel}>Cancel</button></div></form></section> }
 
 function EmptyResource({ icon: Icon, title, body, action, label }) { return <div className="resource-empty"><Icon size={33} stroke={1.4} /><h2>{title}</h2><p>{body}</p>{action && <button className="primary-button" onClick={action}><IconPlus {...iconProps} /> {label}</button>}</div> }
+
+function DeleteEndpointModal({ endpoint, onCancel, onConfirm }) {
+  return <div className="modal-backdrop delete-modal-backdrop" onMouseDown={onCancel} role="presentation"><section className="delete-modal" onMouseDown={(event) => event.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="delete-endpoint-title" aria-describedby="delete-endpoint-description"><div className="delete-modal-icon"><IconAlertCircle {...iconProps} /></div><p className="eyebrow delete-eyebrow">CONFIRM DELETION</p><h2 id="delete-endpoint-title">Delete this endpoint?</h2><p id="delete-endpoint-description">You are about to remove <strong>{endpoint.name}</strong>. Past delivery logs will be kept, but Webhookly will stop sending new events here.</p><div className="delete-modal-actions"><button className="secondary-button" onClick={onCancel}>Cancel</button><button className="danger-confirm-button" onClick={onConfirm}><IconTrash {...iconProps} /> Confirm</button></div></section></div>
+}
 
 function TopPopover({ type, deliveries, onClose, onOpenGuide }) {
   if (!type) return null

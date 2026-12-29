@@ -1208,6 +1208,78 @@
   font-size: 13px;
   color: #5e6f69;
 }
+.delete-modal-backdrop {
+  background: rgba(77, 20, 15, 0.42);
+}
+.delete-modal {
+  width: min(410px, 100%);
+  padding: 26px;
+  border: 1px solid #f0c9c1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(88, 31, 22, 0.22);
+}
+.delete-modal-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  margin-bottom: 15px;
+  border-radius: 50%;
+  background: #fff0ed;
+  color: #b6422f;
+}
+.delete-eyebrow {
+  color: #b6422f;
+}
+.delete-modal h2 {
+  font-size: 21px;
+  color: #401d18;
+}
+.delete-modal > p:not(.eyebrow) {
+  margin: 10px 0 23px;
+  color: #725a55;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.delete-modal > p strong {
+  color: #4c241d;
+}
+.delete-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.delete-modal-actions .secondary-button {
+  padding: 10px 13px;
+}
+.danger-confirm-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #b6422f;
+  border-radius: 4px;
+  background: #b6422f;
+  color: #fff;
+  padding: 10px 13px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+}
+.danger-confirm-button:hover {
+  border-color: #963522;
+  background: #963522;
+}
+@media (max-width: 520px) {
+  .delete-modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .delete-modal-actions button {
+    width: 100%;
+  }
+}
 
 /* Focused feedback motion for authentication and network actions. */
 .form-has-error,
