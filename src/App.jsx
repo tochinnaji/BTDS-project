@@ -480,6 +480,8 @@ function LoadingScreen() {
 }
 
 function LandingPage({ onGetStarted, onSignIn }) {
+  const [mobileLandingMenuOpen, setMobileLandingMenuOpen] = useState(false)
+  const closeLandingMenu = () => setMobileLandingMenuOpen(false)
   useEffect(() => {
     const revealItems = document.querySelectorAll('.landing-reveal')
     if (!('IntersectionObserver' in window)) {
@@ -498,7 +500,7 @@ function LandingPage({ onGetStarted, onSignIn }) {
     return () => observer.disconnect()
   }, [])
   return <main className="landing-page">
-    <header className="landing-nav"><a className="landing-brand" href="#top" aria-label="Webhookly home"><span className="brand-mark">w</span><strong>webhookly</strong></a><nav className="landing-links" aria-label="Marketing navigation"><a href="#product">Product</a><a href="#security">Security</a><a href="#changelog">Changelog</a><a href="#docs">Docs</a><a href="#contact">Contact</a></nav><div className="landing-actions"><button className="landing-login" onClick={onSignIn}>Sign in <kbd>L</kbd></button><button className="landing-demo" onClick={onGetStarted}>Create workspace</button></div></header>
+    <header className={`landing-nav ${mobileLandingMenuOpen ? 'menu-open' : ''}`}><a className="landing-brand" href="#top" aria-label="Webhookly home" onClick={closeLandingMenu}><span className="brand-mark">w</span><strong>webhookly</strong></a><nav className="landing-links" aria-label="Marketing navigation"><a href="#product">Product</a><a href="#security">Security</a><a href="#changelog">Changelog</a><a href="#docs">Docs</a><a href="#contact">Contact</a></nav><div className="landing-actions"><button className="landing-login" onClick={onSignIn}>Sign in <kbd>L</kbd></button><button className="landing-demo" onClick={onGetStarted}>Create workspace</button><button className="landing-menu-button" type="button" aria-label="Open menu" aria-expanded={mobileLandingMenuOpen} onClick={() => setMobileLandingMenuOpen((open) => !open)}><span /><span /><span /></button></div>{mobileLandingMenuOpen && <nav className="landing-mobile-links" aria-label="Mobile marketing navigation"><a href="#product" onClick={closeLandingMenu}>Product</a><a href="#security" onClick={closeLandingMenu}>Security</a><a href="#changelog" onClick={closeLandingMenu}>Changelog</a><a href="#docs" onClick={closeLandingMenu}>Docs</a><a href="#contact" onClick={closeLandingMenu}>Contact</a><button type="button" onClick={() => { closeLandingMenu(); onSignIn() }}>Sign in to Webhookly</button></nav>}</header>
     <section className="landing-hero landing-reveal" id="top"><div className="hero-copy"><p className="landing-kicker">EVENT DELIVERY FOR SERIOUS SYSTEMS</p><h1>Ship events that<br /><em>never get lost.</em></h1><p>Webhookly receives the important moments in your product, signs them, retries failures, and shows your team exactly what happened.</p><div className="hero-actions"><button className="landing-primary" onClick={onGetStarted}>Get started <IconArrowUpRight {...iconProps} /></button><button className="landing-secondary" onClick={onSignIn}>Sign in to Webhookly <IconArrowRight {...iconProps} /></button></div></div><ProductPreview /></section>
     <section className="trust-strip landing-reveal"><span>Trusted by teams building with</span><strong>TKC Foods</strong><strong>IRMS</strong><strong>Fintech operations</strong><strong>Developer tools</strong></section>
     <section className="landing-intro landing-reveal" id="product"><p className="landing-kicker">ONE RELIABLE DELIVERY LAYER</p><h2>Webhookly <span>finds</span> the events that matter, <span>routes</span> them safely, and gives your team <span>proof</span> they arrived.</h2><div className="intro-grid"><LandingStep number="01" title="Know when something happens" body="Your backend sends a small event after an order, payment, stock update, or other business action succeeds." visual="signal" /><LandingStep number="02" title="Understand what went wrong" body="See delivery attempts, responses, retries, and the exact endpoint that needs attention." visual="timeline" /><LandingStep number="03" title="Fix problems with confidence" body="Signed requests, idempotency, and clear logs help your team recover without guessing." visual="code" /></div></section>
@@ -517,7 +519,12 @@ function ProductPreview() {
 }
 
 function LandingStep({ number, title, body, visual }) {
-  return <article className="landing-step"><div className={`step-visual step-${visual}`}><span /><span /><span /><span /><small>{visual === 'signal' ? 'new event detected' : visual === 'timeline' ? 'investigating...' : 'signature verified'}</small></div><small className="step-number">{number}</small><h3>{title}</h3><p>{body}</p></article>
+  const visuals = {
+    signal: <><div className="step-topline"><span className="step-event-dot" />event.received<span className="step-time">just now</span></div><div className="step-event-card"><strong>order.created</strong><small>POST /ingest/events</small></div><div className="step-state step-state-success">Accepted by Webhookly</div></>,
+    timeline: <><div className="step-topline"><span>delivery.attempts</span><span className="step-count">2 attempts</span></div><div className="step-attempt"><i className="step-status-success" /><span>Attempt 1</span><strong>200 OK</strong></div><div className="step-attempt"><i className="step-status-retry" /><span>Attempt 2</span><strong>retrying</strong></div><div className="step-state step-state-warning">Next retry in 28s</div></>,
+    code: <><div className="step-topline"><span>receiver.security</span><span className="step-lock">HMAC</span></div><div className="step-code-line"><b>signature</b><span>sha256=7a91...c4f2</span></div><div className="step-code-line"><b>timestamp</b><span>within 5 minutes</span></div><div className="step-state step-state-success">Signature verified</div></>
+  }
+  return <article className="landing-step"><div className={`step-visual step-${visual}`}>{visuals[visual]}</div><small className="step-number">{number}</small><h3>{title}</h3><p>{body}</p></article>
 }
 
 function DeliveryPreview() {
