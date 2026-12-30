@@ -398,6 +398,14 @@ function App() {
     await loadData(); setNotice('Workspace name updated.')
   }
 
+  async function updateAccount(form) {
+    const response = await apiFetch('/auth/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(form) })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error || 'Unable to update your account.')
+    setUser(result.user)
+    setNotice('Account details updated.')
+  }
+
   async function deleteWorkspace() {
     if (!workspace || !window.confirm(`Delete ${workspace.name}? This permanently removes its endpoints, API keys, events, deliveries, invitations, and logs.`)) return
     const deletedWorkspace = workspace
@@ -446,7 +454,7 @@ function App() {
       {view === 'events' && <EventsView events={events} onSend={() => setShowEvent(true)} />}
       {view === 'logs' && <LogsView deliveries={deliveries} />}
       {view === 'settings' && <SettingsView key={workspace?.id} workspace={workspace} endpointCount={endpoints.length} onSave={saveWorkspace} onDelete={deleteWorkspace} />}
-      {view === 'account' && <AccountView user={user} workspace={workspace} onLogout={logout} />}
+      {view === 'account' && <AccountView user={user} workspace={workspace} onSave={updateAccount} onLogout={logout} />}
       {view === 'new-workspace' && <NewWorkspaceView onCreate={createWorkspace} onCancel={() => setView('deliveries')} />}
     </section>
 
@@ -617,8 +625,16 @@ function SettingsView({ workspace, endpointCount, onSave, onDelete }) {
   return <section className="resource-view settings-view"><div className="page-head"><div><p className="eyebrow">WORKSPACE</p><h1>Settings</h1><p className="subhead">Manage your Webhookly workspace and integration details.</p></div></div><form className="settings-section" onSubmit={(event) => { event.preventDefault(); onSave(name) }}><div><h2>Workspace details</h2><p>Change the name shown across your dashboard.</p></div><label>Workspace name<input value={name} onChange={(event) => setName(event.target.value)} required /></label><button className="primary-button" type="submit"><IconCheck {...iconProps} /> Save changes</button></form><section className="settings-section integration-summary"><div><h2>Integration summary</h2><p>Your workspace includes a test receiver so you can confirm delivery. Add your own endpoint before using it in production.</p></div><div className="settings-facts"><span><IconPlugConnected {...iconProps} /> {endpointCount} active endpoint{endpointCount === 1 ? '' : 's'}</span><span><IconShieldCheck {...iconProps} /> Signed webhook requests</span><span><IconCode {...iconProps} /> PostgreSQL connected</span></div></section><section className="settings-section danger-zone"><div><h2>Delete workspace</h2><p>Permanently remove this workspace and everything inside it. This cannot be undone.</p></div><button className="delete-workspace-button" type="button" onClick={onDelete}><IconTrash {...iconProps} /> Delete workspace</button></section></section>
 }
 
-function AccountView({ user, workspace, onLogout }) {
-  return <section className="resource-view account-view"><div className="page-head"><div><p className="eyebrow">PERSONAL ACCOUNT</p><h1>Account</h1><p className="subhead">Manage your Webhookly profile and session.</p></div></div><section className="account-card"><div className="account-identity"><div className="account-avatar">{user.name.slice(0, 2).toUpperCase()}</div><div><h2>{user.name}</h2><p>{user.email}</p></div></div><div className="account-facts"><span><strong>Role</strong><small>Owner</small></span><span><strong>Workspace</strong><small>{workspace?.name || 'Loading workspace'}</small></span><span><strong>Access</strong><small>Full workspace access</small></span></div><div className="account-actions"><button className="logout-account-button" type="button" onClick={onLogout}><IconLogout {...iconProps} /> Sign out</button></div></section></section>
+function AccountView({ user, workspace, onSave, onLogout }) {
+  const [form, setForm] = useState({ name: user.name, email: user.email })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const update = (field) => (event) => setForm({ ...form, [field]: event.target.value })
+  async function submit(event) {
+    event.preventDefault(); setError(''); setSaving(true)
+    try { await onSave({ name: form.name, email: form.email }) } catch (saveError) { setError(saveError.message) } finally { setSaving(false) }
+  }
+  return <section className="resource-view account-view"><div className="page-head"><div><p className="eyebrow">PERSONAL ACCOUNT</p><h1>Account</h1><p className="subhead">Manage your Webhookly profile, email, and session.</p></div></div><section className="account-card"><div className="account-identity"><div className="account-avatar">{form.name.slice(0, 2).toUpperCase()}</div><div><h2>{form.name}</h2><p>{form.email}</p></div></div><form className="account-form" onSubmit={submit}><label>Full name<input required value={form.name} onChange={update('name')} autoComplete="name" /></label><label>Email address<input required type="email" value={form.email} onChange={update('email')} autoComplete="email" /></label>{error && <p className="auth-error"><IconAlertCircle {...iconProps} />{error}</p>}<button className="primary-button" type="submit" disabled={saving}><IconCheck {...iconProps} /> {saving ? 'Saving changes...' : 'Save account details'}</button></form><div className="account-facts"><span><strong>Role</strong><small>Owner</small></span><span><strong>Workspace</strong><small>{workspace?.name || 'Loading workspace'}</small></span><span><strong>Access</strong><small>Full workspace access</small></span></div><div className="account-actions"><button className="logout-account-button" type="button" onClick={onLogout}><IconLogout {...iconProps} /> Sign out</button></div></section></section>
 }
 
 function NewWorkspaceView({ onCreate, onCancel }) { const [name, setName] = useState(''); const [error, setError] = useState(''); const [submitting, setSubmitting] = useState(false); return <section className="resource-view new-workspace-view"><div className="page-head"><div><p className="eyebrow">NEW WORKSPACE</p><h1>Register your company</h1><p className="subhead">Give each company its own apps, endpoints, API keys, deliveries, and staff.</p></div></div><form className="settings-section" onSubmit={async (event) => { event.preventDefault(); setError(''); setSubmitting(true); try { await onCreate({ name }) } catch (workspaceError) { setError(workspaceError.message) } finally { setSubmitting(false) } }}><div><h2>Company details</h2><p>Use the name your team will recognize in the workspace switcher.</p></div><label>Company or workspace name<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Acme Payments" /></label>{error && <p className="auth-error new-workspace-error"><IconAlertCircle {...iconProps} />{error}</p>}<div className="workspace-page-actions"><button className="primary-button" disabled={submitting} type="submit"><IconPlus {...iconProps} /> {submitting ? 'Creating workspace...' : 'Create workspace'}</button><button className="secondary-button" type="button" onClick={onCancel}>Cancel</button></div></form></section> }

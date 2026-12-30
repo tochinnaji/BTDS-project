@@ -102,6 +102,21 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   res.json({ token: await createSession(user.id), user })
 }))
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: { id: req.user.id, name: req.user.name, email: req.user.email } }))
+app.patch('/api/auth/me', requireAuth, asyncRoute(async (req, res) => {
+  const name = req.body.name?.trim()
+  const email = req.body.email?.trim().toLowerCase()
+  if (!name || !email || !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Enter a valid name and email address.' })
+  try {
+    const { rows } = await pool.query(
+      'update users set name = $1, email = $2 where id = $3 returning id, name, email',
+      [name, email, req.user.id],
+    )
+    res.json({ user: rows[0] })
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That email address is already in use.' })
+    throw error
+  }
+}))
 app.post('/api/auth/logout', requireAuth, asyncRoute(async (req, res) => { await removeSession(req.user.session_id); res.status(204).end() }))
 app.post('/api/auth/password-reset/request', asyncRoute(async (req, res) => {
   const email = req.body.email?.trim().toLowerCase()
