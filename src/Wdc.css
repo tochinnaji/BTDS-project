@@ -127,6 +127,8 @@
 .landing-page { --landing-ink: #123f34; --landing-muted: #6f817a; --landing-line: #e1ebe7; --landing-soft: #f5faf7; --landing-green: #167761; --landing-lemon: #d8f36a; }
 .webhookly-mark { width: 19px; height: 19px; display: grid; place-items: center; border-radius: 6px; color: #0a4f3f; background: #d8f36a; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; font-weight: 700; line-height: 1; }
 .landing-brand .brand-mark, .preview-logo { background: var(--landing-lemon); color: #0a4f3f; }
+.landing-page .security-icon { border-color: #c8e88c; color: var(--landing-green); background: #f5fadf; transition: transform .2s ease, border-color .2s ease, color .2s ease, background .2s ease; }
+.landing-page .security-item:hover .security-icon { transform: translateY(-2px); border-color: var(--landing-green); color: var(--landing-ink); background: var(--landing-lemon); }
 .landing-hero::before { background: radial-gradient(ellipse, rgba(216, 243, 106, .28), rgba(170, 232, 211, .24) 42%, transparent 70%); }
 .landing-demo { border-color: var(--landing-green); background: var(--landing-green); color: #fff; box-shadow: 0 4px 14px rgba(22, 119, 97, .14); }
 .landing-primary { border-color: var(--landing-green); background: var(--landing-green); box-shadow: 0 5px 12px rgba(22, 119, 97, .17); }
