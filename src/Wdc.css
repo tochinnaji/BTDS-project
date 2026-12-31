@@ -125,6 +125,7 @@
 
 /* Webhookly brand calibration: deep green, clean white, and a lemon-green action accent. */
 .landing-page { --landing-ink: #123f34; --landing-muted: #6f817a; --landing-line: #e1ebe7; --landing-soft: #f5faf7; --landing-green: #167761; --landing-lemon: #d8f36a; }
+.webhookly-mark { width: 19px; height: 19px; display: grid; place-items: center; border-radius: 6px; color: #0a4f3f; background: #d8f36a; font-size: 12px; font-weight: 700; line-height: 1; text-transform: lowercase; }
 .landing-brand .brand-mark, .preview-logo { background: var(--landing-lemon); color: #0a4f3f; }
 .landing-hero::before { background: radial-gradient(ellipse, rgba(216, 243, 106, .28), rgba(170, 232, 211, .24) 42%, transparent 70%); }
 .landing-demo { border-color: var(--landing-green); background: var(--landing-green); color: #fff; box-shadow: 0 4px 14px rgba(22, 119, 97, .14); }
